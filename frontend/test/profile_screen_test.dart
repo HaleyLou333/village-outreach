@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:village_outreach/core/localization/app_language.dart';
 import 'package:village_outreach/features/profile/profile_screen.dart';
 import 'package:village_outreach/features/profile/profile_service.dart';
 import 'package:village_outreach/features/profile/user_profile.dart';
@@ -32,6 +37,7 @@ class FakeAccountProfileService extends ProfileService {
 
   bool failSave = false;
   bool failLoad = false;
+  Future<Uint8List?>? pendingPhoto;
 
   int loadCalls = 0;
   int saveCalls = 0;
@@ -74,6 +80,9 @@ class FakeAccountProfileService extends ProfileService {
 
     return makeProfile();
   }
+
+  @override
+  Future<Uint8List?> getPhoto() async => await pendingPhoto;
 
   @override
   Future<VolunteerProgress> getVolunteerProgress() async => progress;
@@ -181,6 +190,29 @@ Future<void> editName(WidgetTester tester, String name) async {
 // ============================================================
 
 void main() {
+  testWidgets('Spanish settings render while the optional photo is pending', (
+    tester,
+  ) async {
+    final photo = Completer<Uint8List?>();
+    final service = FakeAccountProfileService()..pendingPhoto = photo.future;
+    SharedPreferences.setMockInitialValues({});
+    final language = AppLanguageController();
+    await language.select('es');
+    addTearDown(language.dispose);
+    await tester.pumpWidget(
+      AppLanguageScope(
+        controller: language,
+        child: MaterialApp(home: ProfileScreen(profileService: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Subir foto'), findsOneWidget);
+    expect(find.byKey(const Key('profile-display-name')), findsOneWidget);
+    expect(photo.isCompleted, isFalse);
+    photo.complete(null);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
     'Volunteer progress shows the first goal and allows badge selection',
     (tester) async {

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../../core/localization/app_language.dart';
 import '../models/community_resource.dart';
 import '../services/location_service.dart';
 import '../services/resource_service.dart';
 import '../widgets/resource_card.dart';
 import 'resource_detail_screen.dart';
+import 'resource_guide_screen.dart';
 
 class ResourceScreen extends StatefulWidget {
   final ResourceRepository? repository;
@@ -18,7 +20,11 @@ class ResourceScreen extends StatefulWidget {
 }
 
 class _ResourceScreenState extends State<ResourceScreen> {
-  final _areaController = TextEditingController(text: 'Oklahoma City Metro');
+  static const _defaultArea = 'Oklahoma City Metro';
+  static const _pageSize = 100;
+  static const _nearbyRadiusKm = 25;
+
+  final _areaController = TextEditingController(text: _defaultArea);
 
   late final ResourceRepository _repository;
   late final ResourceLocationRepository _locationRepository;
@@ -43,9 +49,6 @@ class _ResourceScreenState extends State<ResourceScreen> {
   double? _longitude;
 
   int _generation = 0;
-
-  static const _pageSize = 100;
-  static const _nearbyRadiusKm = 25.0;
 
   @override
   void initState() {
@@ -83,7 +86,7 @@ class _ResourceScreenState extends State<ResourceScreen> {
         area: _activeArea,
         latitude: _latitude,
         longitude: _longitude,
-        radiusKm: _latitude != null ? _nearbyRadiusKm : null,
+        radiusKm: _latitude != null ? _nearbyRadiusKm.toDouble() : null,
         limit: _pageSize,
         offset: append ? _resources.length : 0,
       );
@@ -114,9 +117,7 @@ class _ResourceScreenState extends State<ResourceScreen> {
 
       setState(() {
         _loading = false;
-        _error =
-            'Resources could not be loaded. '
-            'Please try again.';
+        _error = AppStrings.of(context).publicLoadError;
       });
     }
   }
@@ -126,7 +127,7 @@ class _ResourceScreenState extends State<ResourceScreen> {
 
     if (area.isEmpty || area.length > 100) {
       setState(() {
-        _locationMessage = 'Enter a valid city or service area.';
+        _locationMessage = AppStrings.of(context).publicAreaInvalid;
       });
       return;
     }
@@ -218,9 +219,7 @@ class _ResourceScreenState extends State<ResourceScreen> {
       }
 
       setState(() {
-        _mapError =
-            'The map is unavailable. '
-            'You can continue using the resource list.';
+        _mapError = AppStrings.of(context).publicMapError;
         _showMap = false;
         _mapController = null;
       });
@@ -278,7 +277,7 @@ class _ResourceScreenState extends State<ResourceScreen> {
         TextButton.icon(
           onPressed: () => _changeView(false),
           icon: const Icon(Icons.list),
-          label: const Text('Map not loading? Use list view'),
+          label: Text(AppStrings.of(context).publicMapFallback),
         ),
         if (_selectedResource != null)
           ResourceCard(
@@ -306,38 +305,40 @@ class _ResourceScreenState extends State<ResourceScreen> {
           Text(_error!, textAlign: TextAlign.center),
           FilledButton(
             onPressed: () => _loadResources(),
-            child: const Text('Retry'),
+            child: Text(AppStrings.of(context).retry),
           ),
         ],
       );
     }
 
     if (_resources.isEmpty) {
+      final strings = AppStrings.of(context);
       if (_activeArea == null) {
         return Column(
           children: [
-            const Text('No resources found within 25 km of your location.'),
+            Text(
+              strings.publicEmptyNearby(_nearbyRadiusKm),
+              textAlign: TextAlign.center,
+            ),
             TextButton(
-              onPressed: () {
-                _areaController.text = 'Oklahoma City Metro';
-                _searchByArea();
-              },
-              child: const Text('Browse Oklahoma City Metro'),
+              onPressed: _locating
+                  ? null
+                  : () {
+                      _areaController.text = _defaultArea;
+                      _searchByArea();
+                    },
+              child: Text(strings.publicBrowseArea(_defaultArea)),
             ),
           ],
         );
       }
-      return const Padding(
-        padding: EdgeInsets.all(24),
+      return Padding(
+        padding: const EdgeInsets.all(24),
         child: Column(
           children: [
-            Icon(Icons.search_off, size: 48),
-            SizedBox(height: 12),
-            Text(
-              'No resources found in this area. '
-              'Try another area or use your location.',
-              textAlign: TextAlign.center,
-            ),
+            const Icon(Icons.search_off, size: 48),
+            const SizedBox(height: 12),
+            Text(strings.publicEmpty, textAlign: TextAlign.center),
           ],
         ),
       );
@@ -347,7 +348,7 @@ class _ResourceScreenState extends State<ResourceScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '${_resources.length} resources found',
+          AppStrings.of(context).publicFound(_resources.length),
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 12),
@@ -373,7 +374,7 @@ class _ResourceScreenState extends State<ResourceScreen> {
           OutlinedButton.icon(
             onPressed: () => _loadResources(append: true),
             icon: const Icon(Icons.expand_more),
-            label: const Text('Load more resources'),
+            label: Text(AppStrings.of(context).publicLoadMore),
           ),
       ],
     );
@@ -399,7 +400,20 @@ class _ResourceScreenState extends State<ResourceScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Community Resources')),
+      appBar: AppBar(
+        title: Text(AppStrings.of(context).publicResourcesTitle),
+        actions: [
+          IconButton(
+            tooltip: AppStrings.of(context).guideBrowseTooltip,
+            icon: const Icon(Icons.menu_book_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ResourceGuideScreen(),
+              ),
+            ),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () => _loadResources(),
@@ -407,12 +421,12 @@ class _ResourceScreenState extends State<ResourceScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(20),
             children: [
-              Text('Find local support', style: theme.textTheme.headlineSmall),
-              const SizedBox(height: 8),
-              const Text(
-                'Explore verified community resources '
-                'and services near you.',
+              Text(
+                AppStrings.of(context).publicResourcesHeading,
+                style: theme.textTheme.headlineSmall,
               ),
+              const SizedBox(height: 8),
+              Text(AppStrings.of(context).publicResourcesIntro),
               const SizedBox(height: 20),
 
               TextField(
@@ -422,12 +436,12 @@ class _ResourceScreenState extends State<ResourceScreen> {
                 textInputAction: TextInputAction.search,
                 onSubmitted: (_) => _searchByArea(),
                 decoration: InputDecoration(
-                  labelText: 'City or service area',
-                  hintText: 'Enter a city',
+                  labelText: AppStrings.of(context).publicAreaLabel,
+                  hintText: AppStrings.of(context).publicAreaHint,
                   counterText: '',
                   border: const OutlineInputBorder(),
                   suffixIcon: IconButton(
-                    tooltip: 'Search area',
+                    tooltip: AppStrings.of(context).publicSearchArea,
                     onPressed: _loading || _locating ? null : _searchByArea,
                     icon: const Icon(Icons.search),
                   ),
@@ -446,7 +460,9 @@ class _ResourceScreenState extends State<ResourceScreen> {
                       )
                     : const Icon(Icons.my_location),
                 label: Text(
-                  _locating ? 'Finding location...' : 'Use my current location',
+                  _locating
+                      ? AppStrings.of(context).publicFindingLocation
+                      : AppStrings.of(context).publicUseLocation,
                 ),
               ),
 
@@ -460,24 +476,25 @@ class _ResourceScreenState extends State<ResourceScreen> {
 
               Text(
                 _activeArea != null
-                    ? 'Showing resources in $_activeArea'
-                    : 'Showing resources within ${_nearbyRadiusKm.toInt()} km',
+                    ? AppStrings.of(context).publicShowingArea(_activeArea!)
+                    : AppStrings.of(context)
+                          .publicShowingNearby(_nearbyRadiusKm),
                 style: theme.textTheme.bodySmall,
               ),
 
               const SizedBox(height: 16),
 
               SegmentedButton<bool>(
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: true,
-                    label: Text('Map'),
-                    icon: Icon(Icons.map_outlined),
+                    label: Text(AppStrings.of(context).publicMap),
+                    icon: const Icon(Icons.map_outlined),
                   ),
                   ButtonSegment(
                     value: false,
-                    label: Text('List'),
-                    icon: Icon(Icons.list),
+                    label: Text(AppStrings.of(context).publicList),
+                    icon: const Icon(Icons.list),
                   ),
                 ],
                 selected: {_showMap},

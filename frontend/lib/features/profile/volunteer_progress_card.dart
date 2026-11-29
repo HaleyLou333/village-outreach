@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/localization/app_language.dart';
 import 'profile_service.dart';
 
 class VolunteerProgressCard extends StatelessWidget {
@@ -16,6 +17,7 @@ class VolunteerProgressCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final badges = progress.badgeLabels;
@@ -58,17 +60,21 @@ class VolunteerProgressCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Volunteer level ${1 + badges.length}',
+                        strings.volunteerLevel(1 + badges.length),
                         style: theme.textTheme.titleMedium,
                       ),
-                      Text(featured ?? 'Earn your first badge'),
+                      Text(
+                        featured == null
+                            ? strings.volunteerFirstBadge
+                            : strings.volunteerBadgeLabel(featured),
+                      ),
                     ],
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            Text(count == 1 ? '1 request helped' : '$count requests helped'),
+            Text(strings.volunteerCompleted(count)),
             if (target != null) ...[
               const SizedBox(height: 8),
               TweenAnimationBuilder<double>(
@@ -78,17 +84,19 @@ class VolunteerProgressCard extends StatelessWidget {
                     LinearProgressIndicator(value: value),
               ),
               const SizedBox(height: 6),
-              Text('Next badge: ${progress.nextLabel} ($count/$target)'),
+              Text(
+                strings.volunteerNextBadge(progress.nextLabel, count, target),
+              ),
             ],
             if (badges.length > 1) ...[
               const SizedBox(height: 12),
-              const Text('Choose a badge to feature'),
+              Text(strings.volunteerChooseBadge),
               Wrap(
                 spacing: 8,
                 children: [
                   for (final badge in badges)
                     ChoiceChip(
-                      label: Text(badge),
+                      label: Text(strings.volunteerBadgeLabel(badge)),
                       selected: badge == featured,
                       onSelected: (_) => onBadgeSelected(badge),
                     ),

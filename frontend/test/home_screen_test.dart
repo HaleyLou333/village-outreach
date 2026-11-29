@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:village_outreach/core/localization/app_language.dart';
 import 'package:village_outreach/features/home/home_screen.dart';
 import 'package:village_outreach/features/requests/models/help_request.dart';
+import 'package:village_outreach/features/requests/screens/request_form_screen.dart';
 import 'package:village_outreach/features/requests/services/request_service.dart';
 import 'package:village_outreach/features/resources/services/location_service.dart';
 
@@ -14,34 +20,100 @@ class FakeHomeLocation implements ResourceLocationRepository {
   Future<ResourceLocationResult> getCurrentLocation() async => result;
 }
 
-/// Fake repository used to isolate HomeScreen widget tests
-/// from the real FastAPI backend and Supabase authentication.
+const availableHomeLocation = FakeHomeLocation(
+  ResourceLocationResult(
+    status: ResourceLocationStatus.available,
+    latitude: 35.471,
+    longitude: -97.521,
+  ),
+);
+
+class RequestSearchCall {
+  final double latitude;
+  final double longitude;
+  final double radiusKm;
+  final String? category;
+  final String? urgency;
+  final int limit;
+  final int offset;
+
+  const RequestSearchCall({
+    required this.latitude,
+    required this.longitude,
+    required this.radiusKm,
+    required this.category,
+    required this.urgency,
+    required this.limit,
+    required this.offset,
+  });
+}
+
+typedef SearchHandler = Future<List<HelpRequest>> Function(
+  RequestSearchCall call,
+);
+
 class FakeRequestRepository implements RequestRepository {
   final List<HelpRequest> requests = [];
   final List<double> searchedLongitudes = [];
+  final List<RequestSearchCall> searchCalls = [];
+
+  SearchHandler? searchHandler;
 
   @override
   Future<List<HelpRequest>> getNearbyRequests({
     required double latitude,
     required double longitude,
     double radiusKm = 10,
+    String? category,
+    String? urgency,
     int limit = 20,
     int offset = 0,
   }) async {
+    final call = RequestSearchCall(
+      latitude: latitude,
+      longitude: longitude,
+      radiusKm: radiusKm,
+      category: category,
+      urgency: urgency,
+      limit: limit,
+      offset: offset,
+    );
+
     searchedLongitudes.add(longitude);
-    return requests
-        .where((request) => request.longitude == longitude && request.isActive)
-        .toList();
+    searchCalls.add(call);
+
+    if (searchHandler != null) {
+      return searchHandler!(call);
+    }
+
+    final matching = requests.where((request) {
+      if (!request.isActive) return false;
+      if (Geolocator.distanceBetween(
+            latitude,
+            longitude,
+            request.latitude,
+            request.longitude,
+          ) >
+          radiusKm * 1000) {
+        return false;
+      }
+      if (category != null && request.category != category) {
+        return false;
+      }
+      if (urgency != null && request.urgency != urgency) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    return matching.skip(offset).take(limit).toList();
   }
 
   @override
   Future<HelpRequest> getRequestDetail(String requestId) async {
-    throw UnimplementedError(
-      'Request detail retrieval is not used in these tests.',
-    );
+    throw UnimplementedError();
   }
 
-  /// CCVO-66: Required by the updated RequestRepository interface.
   @override
   Future<HelpRequest> createRequest({
     required Map<String, dynamic> data,
@@ -55,20 +127,169 @@ class FakeRequestRepository implements RequestRepository {
       'created_at': '2026-11-08T12:00:00Z',
       'updated_at': '2026-11-08T12:00:00Z',
     });
+
     requests.add(request);
     return request;
   }
 
-  /// CCVO-66: Required by the updated RequestRepository interface.
   @override
   Future<HelpRequest> updateRequest({
     required String requestId,
     required Map<String, dynamic> changes,
   }) async {
-    throw UnimplementedError(
-      'Request updates are not exercised by these tests.',
-    );
+    throw UnimplementedError();
   }
+}
+
+HelpRequest makeRequest(
+  int index, {
+  String category = 'FOOD_ASSISTANCE',
+  String urgency = 'standard',
+}) {
+  return HelpRequest.fromJson({
+    'id': 'request-$index',
+    'requester_id': 'requester-$index',
+    'title': 'Test Request $index',
+    'description': 'A test request for the community.',
+    'category': category,
+    'urgency': urgency,
+    'latitude': 35.4676,
+    'longitude': -97.5164,
+    'area': 'Oklahoma City Metro',
+    'status': 'active',
+    'created_at': '2026-11-08T12:00:00Z',
+    'updated_at': '2026-11-08T12:00:00Z',
+    'distance_km': 2.0,
+  });
+}
+
+Future<void> loadHomeScreen(
+  WidgetTester tester,
+  FakeRequestRepository repository, {
+  ResourceLocationRepository location = const FakeHomeLocation(
+    ResourceLocationResult(status: ResourceLocationStatus.permissionDenied),
+  ),
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: HomeScreen(
+        requestRepository: repository,
+        locationRepository: location,
+      ),
+    ),
+  );
+
+  await tester.pumpAndSettle();
+}
+
+Finder categoryDropdown() {
+  return find.byWidgetPredicate(
+    (widget) =>
+        widget is DropdownButtonFormField<String?> &&
+        widget.decoration.labelText == 'Category filter',
+    skipOffstage: false,
+  );
+}
+
+Finder urgencyDropdown() {
+  return find.byWidgetPredicate(
+    (widget) =>
+        widget is DropdownButtonFormField<String?> &&
+        widget.decoration.labelText == 'Urgency filter',
+    skipOffstage: false,
+  );
+}
+
+Finder distanceDropdown() {
+  return find.byWidgetPredicate(
+    (widget) =>
+        widget is DropdownButtonFormField<double> &&
+        widget.decoration.labelText == 'Distance filter',
+    skipOffstage: false,
+  );
+}
+
+Future<void> selectCategory(WidgetTester tester, String category) async {
+  final dropdown = categoryDropdown();
+
+  await tester.ensureVisible(dropdown);
+  await tester.pumpAndSettle();
+
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+
+  await tester.tap(find.text(category).last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> selectUrgency(WidgetTester tester, String urgency) async {
+  final dropdown = urgencyDropdown();
+
+  await tester.ensureVisible(dropdown);
+  await tester.pumpAndSettle();
+
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+
+  await tester.tap(find.text(urgency).last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> selectDistance(WidgetTester tester, String distance) async {
+  final dropdown = distanceDropdown();
+
+  await tester.ensureVisible(dropdown);
+  await tester.pumpAndSettle();
+
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+
+  await tester.tap(find.text(distance).last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> tapClearAll(WidgetTester tester) async {
+  final button = find.byKey(
+    const Key('clear-request-filters'),
+    skipOffstage: false,
+  );
+
+  await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
+
+  await tester.tap(button);
+  await tester.pumpAndSettle();
+}
+
+/// Finds the refresh control even when the Home Screen has
+/// been scrolled down to the filter controls.
+Future<void> tapRefresh(WidgetTester tester) async {
+  final refreshButton = find.byTooltip(
+    'Refresh nearby requests',
+    skipOffstage: false,
+  );
+
+  final scrollable = find.byType(Scrollable).first;
+
+  await tester.scrollUntilVisible(refreshButton, -200, scrollable: scrollable);
+
+  await tester.pumpAndSettle();
+  await tester.tap(refreshButton);
+  await tester.pumpAndSettle();
+}
+
+Future<void> fillRequestForm(WidgetTester tester, String title) async {
+  await tester.tap(find.text('Request Help'));
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byType(TextFormField).at(0), title);
+  await tester.enterText(
+    find.byType(TextFormField).at(1),
+    'Please pick up groceries.',
+  );
+  await tester.tap(find.text('Category'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Food Assistance').last);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -77,41 +298,16 @@ void main() {
     (tester) async {
       tester.view.physicalSize = const Size(414, 1000);
       tester.view.devicePixelRatio = 1;
+
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final repository = FakeRequestRepository();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: HomeScreen(
-            requestRepository: repository,
-            locationRepository: const FakeHomeLocation(
-              ResourceLocationResult(
-                status: ResourceLocationStatus.available,
-                latitude: 35.471,
-                longitude: -97.521,
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(repository.searchedLongitudes.single, -97.521);
-      expect(find.byType(DropdownButton), findsNothing);
 
-      await tester.tap(find.text('Request Help'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byType(TextFormField).at(0),
-        'Grocery pickup',
-      );
-      await tester.enterText(
-        find.byType(TextFormField).at(1),
-        'Please pick up groceries.',
-      );
-      await tester.tap(find.text('Category'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Food Assistance').last);
-      await tester.pumpAndSettle();
+      final repository = FakeRequestRepository();
+      await loadHomeScreen(tester, repository, location: availableHomeLocation);
+      expect(repository.searchedLongitudes.single, -97.521);
+      expect(find.text('Current location'), findsOneWidget);
+
+      await fillRequestForm(tester, 'Grocery pickup');
       expect(find.text('Approximate current location'), findsOneWidget);
       await tester.tap(find.text('Submit Request'));
       await tester.pumpAndSettle();
@@ -120,33 +316,118 @@ void main() {
       expect(repository.requests.single.longitude, -97.52);
       expect(repository.requests.single.latitude, 35.47);
 
-      // The next server response no longer includes a request closed elsewhere.
+      await tester.scrollUntilVisible(
+        find.text('Grocery pickup'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Grocery pickup'), findsOneWidget);
+
       repository.requests.clear();
-      await tester.tap(find.byTooltip('Refresh nearby requests'));
-      await tester.pumpAndSettle();
+      await tapRefresh(tester);
+
       expect(repository.searchedLongitudes.last, -97.521);
+      expect(find.text('Grocery pickup', skipOffstage: false), findsNothing);
     },
   );
 
-  Future<void> loadHomeScreen(WidgetTester tester) async {
+  testWidgets(
+    'Manual browse uses the selected area and follows a request posted in another area',
+    (tester) async {
+      tester.view.physicalSize = const Size(414, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repository = FakeRequestRepository();
+      await loadHomeScreen(tester, repository);
+      expect(repository.searchedLongitudes.single, -97.5164);
+
+      await tester.tap(find.byType(DropdownButton<RequestArea>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Downtown Tempe').last);
+      await tester.pumpAndSettle();
+      expect(repository.searchedLongitudes.last, -111.9400);
+
+      await fillRequestForm(tester, 'Mesa grocery pickup');
+      await tester.tap(find.text('Area'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Downtown Mesa').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Submit Request'));
+      await tester.pumpAndSettle();
+      expect(repository.searchedLongitudes.last, -111.8315);
+
+      await tester.scrollUntilVisible(
+        find.text('Mesa grocery pickup'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Mesa grocery pickup'), findsOneWidget);
+
+      repository.requests.clear();
+      await tapRefresh(tester);
+      expect(repository.searchedLongitudes.last, -111.8315);
+      expect(
+        find.text('Mesa grocery pickup', skipOffstage: false),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('Home location, Help, and Events controls use Spanish', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = AppLanguageController();
+
     await tester.pumpWidget(
-      MaterialApp(
-        home: HomeScreen(
-          requestRepository: FakeRequestRepository(),
-          locationRepository: const FakeHomeLocation(
-            ResourceLocationResult(
-              status: ResourceLocationStatus.permissionDenied,
+      AppLanguageScope(
+        controller: controller,
+        child: MaterialApp(
+          home: HomeScreen(
+            requestRepository: FakeRequestRepository(),
+            locationRepository: const FakeHomeLocation(
+              ResourceLocationResult(
+                status: ResourceLocationStatus.permissionDenied,
+              ),
             ),
           ),
         ),
       ),
     );
-
     await tester.pumpAndSettle();
-  }
+    await controller.select('es');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Usar mi ubicación actual'), findsOneWidget);
+    expect(
+      find.textContaining('Se muestran resultados de Oklahoma City Metro'),
+      findsOneWidget,
+    );
+    final searchAreaLabel = find.text('Buscar zona');
+    await tester.scrollUntilVisible(searchAreaLabel, 100);
+    expect(searchAreaLabel, findsOneWidget);
+
+    await tester.tap(find.text('Eventos'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Los eventos estarán disponibles en una próxima actualización.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Ayuda'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ver solicitudes cercanas'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
 
   testWidgets('Home screen displays Village Outreach branding', (tester) async {
-    await loadHomeScreen(tester);
+    await loadHomeScreen(tester, FakeRequestRepository());
 
     expect(find.text('Village Outreach'), findsOneWidget);
     expect(find.text('Neighbors helping neighbors'), findsOneWidget);
@@ -157,20 +438,29 @@ void main() {
   testWidgets('Home never exposes an access-token copy control', (
     tester,
   ) async {
-    await loadHomeScreen(tester);
+    await loadHomeScreen(tester, FakeRequestRepository());
+
     expect(find.byTooltip('Copy JWT for API testing'), findsNothing);
     expect(find.byIcon(Icons.key_outlined), findsNothing);
   });
 
   testWidgets('Home screen displays nearby requests section', (tester) async {
-    await loadHomeScreen(tester);
+    await loadHomeScreen(tester, FakeRequestRepository());
 
     expect(find.text('Nearby Requests'), findsOneWidget);
     expect(find.text('Live requests from your community'), findsOneWidget);
   });
 
   testWidgets('Home screen handles an empty request feed', (tester) async {
-    await loadHomeScreen(tester);
+    final repository = FakeRequestRepository();
+    await loadHomeScreen(tester, repository);
+
+    expect(repository.searchCalls.single.latitude, 35.4676);
+    expect(repository.searchCalls.single.longitude, -97.5164);
+    expect(
+      find.textContaining('Oklahoma City Metro as a fallback'),
+      findsOneWidget,
+    );
 
     final emptyState = find.textContaining('No active requests found nearby');
     await tester.scrollUntilVisible(emptyState, 160);
@@ -178,14 +468,25 @@ void main() {
   });
 
   testWidgets('Home screen displays request filters', (tester) async {
-    await loadHomeScreen(tester);
+    await loadHomeScreen(tester, FakeRequestRepository());
 
-    expect(find.text('All categories'), findsOneWidget);
+    final allCategories = find.text('All categories');
+    await tester.scrollUntilVisible(allCategories, 150);
+    expect(allCategories, findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Within 10 km'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    await tester.pumpAndSettle();
+
     expect(find.text('Within 10 km'), findsOneWidget);
   });
 
   testWidgets('Home screen displays bottom navigation', (tester) async {
-    await loadHomeScreen(tester);
+    await loadHomeScreen(tester, FakeRequestRepository());
 
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('Home'), findsWidgets);
@@ -195,20 +496,274 @@ void main() {
     expect(find.text('Profile'), findsWidgets);
   });
 
-  // CCVO-66: Verify Request Help opens the creation form.
   testWidgets('Request Help opens the request creation form', (tester) async {
-    await loadHomeScreen(tester);
+    await loadHomeScreen(tester, FakeRequestRepository());
 
     await tester.tap(find.text('Request Help'));
     await tester.pumpAndSettle();
 
-    // The creation screen should display its form fields.
     expect(find.text('Request title'), findsOneWidget);
     expect(find.text('Category'), findsOneWidget);
     expect(find.text('Description'), findsOneWidget);
 
-    // Verify the submit button exists.
-    // The form may require scrolling to reveal it.
     expect(find.text('Submit Request', skipOffstage: false), findsOneWidget);
+  });
+
+  group('CCVO-76 Combined Request Filters', () {
+    testWidgets('Category, urgency, and distance are sent together', (
+      tester,
+    ) async {
+      final repository = FakeRequestRepository();
+
+      await loadHomeScreen(tester, repository);
+
+      await selectCategory(tester, 'Food Assistance');
+      await selectUrgency(tester, 'Time-sensitive');
+      await selectDistance(tester, 'Within 25 km');
+
+      final call = repository.searchCalls.last;
+
+      expect(call.category, 'FOOD_ASSISTANCE');
+      expect(call.urgency, 'time_sensitive');
+      expect(call.radiusKm, 25);
+      expect(call.limit, 20);
+      expect(call.offset, 0);
+    });
+
+    testWidgets('Selections persist after refreshing', (tester) async {
+      final repository = FakeRequestRepository();
+
+      await loadHomeScreen(tester, repository);
+
+      await selectCategory(tester, 'Transportation');
+      await selectUrgency(tester, 'Standard');
+      await selectDistance(tester, 'Within 50 km');
+
+      await tapRefresh(tester);
+
+      final call = repository.searchCalls.last;
+
+      expect(call.category, 'TRANSPORTATION');
+      expect(call.urgency, 'standard');
+      expect(call.radiusKm, 50);
+
+      expect(find.text('Transportation', skipOffstage: false), findsWidgets);
+      expect(find.text('Standard', skipOffstage: false), findsWidgets);
+      expect(find.text('Within 50 km', skipOffstage: false), findsWidgets);
+    });
+
+    testWidgets('Clear All restores default filters and reloads', (
+      tester,
+    ) async {
+      final repository = FakeRequestRepository();
+
+      await loadHomeScreen(tester, repository, location: availableHomeLocation);
+
+      await selectCategory(tester, 'Childcare');
+      await selectUrgency(tester, 'Time-sensitive');
+      await selectDistance(tester, 'Within 100 km');
+
+      final callsBeforeReset = repository.searchCalls.length;
+
+      await tapClearAll(tester);
+
+      expect(repository.searchCalls.length, callsBeforeReset + 1);
+
+      final call = repository.searchCalls.last;
+
+      expect(call.category, isNull);
+      expect(call.urgency, isNull);
+      expect(call.radiusKm, 10);
+      expect(call.latitude, 35.471);
+      expect(call.longitude, -97.521);
+      expect(call.offset, 0);
+
+      expect(find.byKey(const Key('clear-request-filters')), findsNothing);
+    });
+
+    testWidgets('No-match state offers recovery through Clear All', (
+      tester,
+    ) async {
+      final repository = FakeRequestRepository();
+
+      repository.requests.add(makeRequest(1));
+
+      await loadHomeScreen(tester, repository);
+
+      await selectCategory(tester, 'Transportation');
+
+      await tester.scrollUntilVisible(
+        find.textContaining('No requests match your filters'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+
+      expect(
+        find.textContaining('No requests match your filters'),
+        findsOneWidget,
+      );
+
+      final clearButton = find.byKey(const Key('empty-clear-filters'));
+
+      await tester.ensureVisible(clearButton);
+      await tester.pumpAndSettle();
+
+      await tester.tap(clearButton);
+      await tester.pumpAndSettle();
+
+      expect(repository.searchCalls.last.category, isNull);
+
+      await tester.scrollUntilVisible(
+        find.text('Test Request 1'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+
+      expect(find.text('Test Request 1'), findsOneWidget);
+    });
+
+    testWidgets('Load More preserves filters and uses correct offset', (
+      tester,
+    ) async {
+      final repository = FakeRequestRepository();
+
+      repository.searchHandler = (call) async {
+        if (call.offset == 0) {
+          return List.generate(
+            20,
+            (index) => makeRequest(
+              index,
+              category: 'FOOD_ASSISTANCE',
+              urgency: 'time_sensitive',
+            ),
+          );
+        }
+
+        if (call.offset == 20) {
+          return [
+            makeRequest(
+              20,
+              category: 'FOOD_ASSISTANCE',
+              urgency: 'time_sensitive',
+            ),
+          ];
+        }
+
+        return [];
+      };
+
+      await loadHomeScreen(tester, repository, location: availableHomeLocation);
+
+      await selectCategory(tester, 'Food Assistance');
+      await selectUrgency(tester, 'Time-sensitive');
+      await selectDistance(tester, 'Within 25 km');
+
+      final loadMore = find.text('Load More');
+
+      await tester.scrollUntilVisible(
+        loadMore,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+
+      await tester.pumpAndSettle();
+
+      await tester.tap(loadMore);
+      await tester.pumpAndSettle();
+
+      final call = repository.searchCalls.last;
+
+      expect(call.offset, 20);
+      expect(call.limit, 20);
+      expect(call.category, 'FOOD_ASSISTANCE');
+      expect(call.urgency, 'time_sensitive');
+      expect(call.radiusKm, 25);
+      expect(call.latitude, 35.471);
+      expect(call.longitude, -97.521);
+
+      expect(find.text('Test Request 20', skipOffstage: false), findsOneWidget);
+    });
+
+    testWidgets('Older API responses cannot overwrite newer filters', (
+      tester,
+    ) async {
+      final repository = FakeRequestRepository();
+
+      final oldResponse = Completer<List<HelpRequest>>();
+      final newResponse = Completer<List<HelpRequest>>();
+
+      repository.searchHandler = (call) {
+        if (call.category == 'FOOD_ASSISTANCE') {
+          return oldResponse.future;
+        }
+
+        if (call.category == 'TRANSPORTATION') {
+          return newResponse.future;
+        }
+
+        return Future.value([]);
+      };
+
+      await loadHomeScreen(tester, repository);
+
+      // Open the category dropdown and select Food Assistance.
+      final firstDropdown = categoryDropdown();
+
+      await tester.ensureVisible(firstDropdown);
+      await tester.pumpAndSettle();
+
+      await tester.tap(firstDropdown);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Food Assistance').last);
+
+      // Do not pumpAndSettle while the fake API request is
+      // deliberately unresolved.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(repository.searchCalls.last.category, 'FOOD_ASSISTANCE');
+
+      // The dropdown may have been rebuilt with a new key.
+      // Find its current instance rather than reusing the old finder.
+      final updatedDropdown = categoryDropdown();
+
+      await tester.ensureVisible(updatedDropdown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.tap(updatedDropdown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.tap(find.text('Transportation').last);
+      await tester.pump();
+
+      expect(repository.searchCalls.last.category, 'TRANSPORTATION');
+
+      // The newer request finishes first.
+      newResponse.complete([makeRequest(2, category: 'TRANSPORTATION')]);
+
+      // Allow the newer response to update the Home Screen.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // The older response arrives afterward.
+      oldResponse.complete([makeRequest(1, category: 'FOOD_ASSISTANCE')]);
+
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Test Request 2'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+
+      expect(find.text('Test Request 2'), findsOneWidget);
+
+      expect(find.text('Test Request 1', skipOffstage: false), findsNothing);
+
+      expect(repository.searchCalls.last.category, 'TRANSPORTATION');
+    });
   });
 }

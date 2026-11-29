@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/localization/app_language.dart';
 import '../../core/theme/app_colors.dart';
+import '../notifications/screens/notification_screen.dart';
 import '../profile/profile_screen.dart';
 import '../requests/models/help_request.dart';
 import '../requests/screens/request_detail_screen.dart';
@@ -30,10 +32,57 @@ class _HomeScreenState extends State<HomeScreen> {
   final _nearbySection = GlobalKey();
 
   RequestArea _searchArea = requestAreas.first;
+  String? _category;
+  String? _urgency;
+  double _radiusKm = 10;
+  int _nextOffset = 0;
   bool _locating = false;
   bool _usingCurrentLocation = false;
-  String? _locationMessage;
+  bool _locationUnavailable = false;
   int _feedGeneration = 0;
+
+  bool get _hasActiveFilters =>
+      (!_usingCurrentLocation && _searchArea != requestAreas.first) ||
+      _category != null ||
+      _urgency != null ||
+      _radiusKm != 10;
+
+  void _resetFilters() {
+    if (!_hasActiveFilters) return;
+    setState(() {
+      if (!_usingCurrentLocation) _searchArea = requestAreas.first;
+      _category = null;
+      _urgency = null;
+      _radiusKm = 10;
+    });
+    _loadRequests();
+  }
+
+  void _changeCategory(String? category) {
+    if (category == _category) return;
+    setState(() => _category = category);
+    _loadRequests();
+  }
+
+  void _changeUrgency(String? urgency) {
+    if (urgency == _urgency) return;
+    setState(() => _urgency = urgency);
+    _loadRequests();
+  }
+
+  void _changeRadius(double? radius) {
+    if (radius == null || radius == _radiusKm) return;
+    setState(() => _radiusKm = radius);
+    _loadRequests();
+  }
+
+  Future<void> _selectSearchArea(RequestArea area) async {
+    setState(() {
+      _usingCurrentLocation = false;
+      _locationUnavailable = false;
+    });
+    await _loadRequests(area: area);
+  }
 
   late final RequestRepository _requestService;
   late final bool _ownsService;
@@ -61,19 +110,16 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_locating) return;
     setState(() {
       _locating = true;
-      _locationMessage = null;
+      _locationUnavailable = false;
     });
     final location = await (widget.locationRepository ?? LocationService())
         .getCurrentLocation();
     if (!mounted) return;
     setState(() {
       _locating = false;
+      _locationUnavailable = !location.isAvailable;
       if (location.isAvailable) {
         _usingCurrentLocation = true;
-      } else {
-        _locationMessage = _usingCurrentLocation
-            ? 'Location unavailable. Showing results near your last location.'
-            : 'Location unavailable. Showing ${_searchArea.name} as a fallback.';
       }
     });
     await _loadRequests(
@@ -99,12 +145,17 @@ class _HomeScreenState extends State<HomeScreen> {
       _loadingMore = false;
       _error = null;
       _loadMoreError = null;
+      _nextOffset = 0;
+      _hasMore = true;
     });
 
     try {
       final results = await _requestService.getNearbyRequests(
         latitude: searchArea.latitude,
         longitude: searchArea.longitude,
+        radiusKm: _radiusKm,
+        category: _category,
+        urgency: _urgency,
         limit: _pageSize,
         offset: 0,
       );
@@ -116,6 +167,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ..clear()
           ..addAll(results);
 
+        _nextOffset = results.length;
         _hasMore = results.length == _pageSize;
         _loading = false;
       });
@@ -143,8 +195,11 @@ class _HomeScreenState extends State<HomeScreen> {
       final results = await _requestService.getNearbyRequests(
         latitude: _searchArea.latitude,
         longitude: _searchArea.longitude,
+        radiusKm: _radiusKm,
+        category: _category,
+        urgency: _urgency,
         limit: _pageSize,
-        offset: _requests.length,
+        offset: _nextOffset,
       );
 
       if (!mounted || generation != _feedGeneration) return;
@@ -153,6 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final existingIds = _requests.map((r) => r.id).toSet();
 
         _requests.addAll(results.where((r) => !existingIds.contains(r.id)));
+        _nextOffset += results.length;
 
         _hasMore = results.length == _pageSize;
         _loadingMore = false;
@@ -189,14 +245,19 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
 
     if (created != null) {
-      await _loadRequests();
+      final createdArea = _usingCurrentLocation
+          ? null
+          : requestAreas.where((area) => area.name == created.area).firstOrNull;
+      if (createdArea != null) {
+        await _selectSearchArea(createdArea);
+      } else {
+        await _loadRequests();
+      }
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Your help request was submitted successfully.'),
-        ),
+        SnackBar(content: Text(AppStrings.of(context).requestSubmitted)),
       );
     }
   }
@@ -228,6 +289,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openHelp() async {
+    final strings = AppStrings.of(context);
     final requestHelp = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
@@ -237,13 +299,13 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             ListTile(
               leading: const Icon(Icons.volunteer_activism_outlined),
-              title: const Text('Request Help'),
+              title: Text(strings.requestHelp),
               onTap: () => Navigator.pop(context, true),
             ),
             ListTile(
               leading: const Icon(Icons.handshake_outlined),
-              title: const Text('Offer Help'),
-              subtitle: const Text('Browse nearby requests'),
+              title: Text(strings.offerHelp),
+              subtitle: Text(strings.browseNearbyRequests),
               onTap: () => Navigator.pop(context, false),
             ),
           ],
@@ -268,18 +330,15 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unable to sign out: ${error.message}')),
+        SnackBar(
+          content: Text(AppStrings.of(context).signOutFailed(error.message)),
+        ),
       );
     } catch (_) {
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Something went wrong while signing out. '
-            'Please try again.',
-          ),
-        ),
+        SnackBar(content: Text(AppStrings.of(context).signOutUnexpected)),
       );
     }
   }
@@ -314,20 +373,34 @@ class _HomeScreenState extends State<HomeScreen> {
           ElevatedButton.icon(
             onPressed: _loadRequests,
             icon: const Icon(Icons.refresh),
-            label: const Text('Retry'),
+            label: Text(AppStrings.of(context).retry),
           ),
         ],
       );
     }
 
     if (_requests.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 32),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 32),
         child: Center(
-          child: Text(
-            'No active requests found nearby.\n'
-            'Try another area or check back later.',
-            textAlign: TextAlign.center,
+          child: Column(
+            children: [
+              Text(
+                _hasActiveFilters
+                    ? AppStrings.of(context).noFilteredRequests
+                    : AppStrings.of(context).noNearbyRequests,
+                textAlign: TextAlign.center,
+              ),
+              if (_hasActiveFilters) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  key: const Key('empty-clear-filters'),
+                  onPressed: _resetFilters,
+                  icon: const Icon(Icons.filter_alt_off_outlined),
+                  label: Text(AppStrings.of(context).clearAllFilters),
+                ),
+              ],
+            ],
           ),
         ),
       );
@@ -350,7 +423,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Text(_loadMoreError!, textAlign: TextAlign.center),
           TextButton(
             onPressed: _loadMore,
-            child: const Text('Retry loading more'),
+            child: Text(AppStrings.of(context).retryLoadingMore),
           ),
         ],
 
@@ -358,7 +431,7 @@ class _HomeScreenState extends State<HomeScreen> {
           OutlinedButton.icon(
             onPressed: _loadMore,
             icon: const Icon(Icons.expand_more),
-            label: const Text('Load More'),
+            label: Text(AppStrings.of(context).loadMore),
           ),
       ],
     );
@@ -367,6 +440,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final strings = AppStrings.of(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -378,7 +452,7 @@ class _HomeScreenState extends State<HomeScreen> {
               width: 40,
               height: 40,
               fit: BoxFit.contain,
-              semanticLabel: 'Village Outreach logo',
+              semanticLabel: strings.brandLogoLabel,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -393,13 +467,20 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Notifications - coming soon',
-            onPressed: null,
+            key: const Key('open-notifications'),
+            tooltip: strings.notifications,
+            onPressed: () async {
+              await Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => const NotificationScreen(),
+                ),
+              );
+            },
             icon: const Icon(Icons.notifications_outlined),
           ),
 
           IconButton(
-            tooltip: 'Sign Out',
+            tooltip: strings.signOut,
             icon: const Icon(Icons.logout_outlined),
             onPressed: () => _signOut(context),
           ),
@@ -414,14 +495,11 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.all(20),
             children: [
               Text(
-                'Neighbors helping neighbors',
+                strings.neighborsHelpingNeighbors,
                 style: textTheme.headlineMedium,
               ),
               const SizedBox(height: 8),
-              Text(
-                'Find local support or lend a helping hand.',
-                style: textTheme.bodyLarge,
-              ),
+              Text(strings.homeIntro, style: textTheme.bodyLarge),
               const SizedBox(height: 24),
 
               // CCVO-66: Request Help is now interactive.
@@ -429,7 +507,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   Expanded(
                     child: _ActionCard(
-                      label: 'Request Help',
+                      label: strings.requestHelp,
                       icon: Icons.volunteer_activism_outlined,
                       background: AppColors.forestGreen,
                       foreground: AppColors.white,
@@ -439,7 +517,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _ActionCard(
-                      label: 'Offer Help',
+                      label: strings.offerHelp,
                       icon: Icons.handshake_outlined,
                       background: AppColors.sandBeige,
                       foreground: AppColors.charcoal,
@@ -455,10 +533,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 key: _nearbySection,
                 children: [
                   Expanded(
-                    child: Text('Nearby Requests', style: textTheme.titleLarge),
+                    child: Text(
+                      strings.nearbyRequests,
+                      style: textTheme.titleLarge,
+                    ),
                   ),
                   IconButton(
-                    tooltip: 'Refresh nearby requests',
+                    tooltip: strings.refreshNearbyRequests,
                     onPressed: _loading ? null : _loadRequests,
                     icon: const Icon(Icons.refresh),
                   ),
@@ -466,29 +547,147 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 8),
 
-              Text(
-                'Live requests from your community',
-                style: textTheme.bodyMedium,
-              ),
+              Text(strings.liveCommunityRequests, style: textTheme.bodyMedium),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: _locating ? null : _useCurrentLocation,
                 icon: const Icon(Icons.my_location),
                 label: Text(
-                  _locating ? 'Finding location…' : 'Use my current location',
+                  _locating
+                      ? strings.publicFindingLocation
+                      : strings.publicUseLocation,
                 ),
               ),
-              if (_locationMessage != null) Text(_locationMessage!),
+              if (_locationUnavailable)
+                Text(
+                  _usingCurrentLocation
+                      ? strings.lastLocationFallback
+                      : strings.defaultLocationFallback(_searchArea.name),
+                ),
+              const SizedBox(height: 12),
+              InputDecorator(
+                decoration: InputDecoration(
+                  labelText: strings.searchArea,
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<RequestArea>(
+                    value: _searchArea,
+                    isExpanded: true,
+                    items: [
+                      if (_usingCurrentLocation)
+                        DropdownMenuItem(
+                          value: _searchArea,
+                          child: Text(strings.currentLocation),
+                        ),
+                      for (final area in requestAreas)
+                        DropdownMenuItem(value: area, child: Text(area.name)),
+                    ],
+                    onChanged: _locating
+                        ? null
+                        : (area) {
+                            if (area != null && area != _searchArea) {
+                              _selectSearchArea(area);
+                            }
+                          },
+                  ),
+                ),
+              ),
               const SizedBox(height: 16),
 
-              const Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  Chip(label: Text('All categories')),
-                  Chip(label: Text('Within 10 km')),
+              // CCVO-76: Combined server-side request filters.
+              DropdownButtonFormField<String?>(
+                key: ValueKey('request-category-filter-$_category'),
+                initialValue: _category,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: strings.categoryFilter,
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text(strings.allCategories),
+                  ),
+                  for (final category in requestCategories.keys)
+                    DropdownMenuItem<String?>(
+                      value: category,
+                      child: Text(strings.requestCategory(category)),
+                    ),
                 ],
+                onChanged: _changeCategory,
               ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                key: ValueKey('request-urgency-filter-$_urgency'),
+                initialValue: _urgency,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: strings.urgencyFilter,
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text(strings.allUrgencyLevels),
+                  ),
+                  DropdownMenuItem<String?>(
+                    value: 'standard',
+                    child: Text(strings.standard),
+                  ),
+                  DropdownMenuItem<String?>(
+                    value: 'time_sensitive',
+                    child: Text(strings.timeSensitive),
+                  ),
+                ],
+                onChanged: _changeUrgency,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<double>(
+                key: ValueKey('request-distance-filter-$_radiusKm'),
+                initialValue: _radiusKm,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: strings.distanceFilter,
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 5.0,
+                    child: Text(strings.withinKm(5)),
+                  ),
+                  DropdownMenuItem(
+                    value: 10.0,
+                    child: Text(strings.withinKm(10)),
+                  ),
+                  DropdownMenuItem(
+                    value: 25.0,
+                    child: Text(strings.withinKm(25)),
+                  ),
+                  DropdownMenuItem(
+                    value: 50.0,
+                    child: Text(strings.withinKm(50)),
+                  ),
+                  DropdownMenuItem(
+                    value: 100.0,
+                    child: Text(strings.withinKm(100)),
+                  ),
+                ],
+                onChanged: _changeRadius,
+              ),
+              if (_hasActiveFilters) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    key: const Key('clear-request-filters'),
+                    onPressed: _resetFilters,
+                    icon: const Icon(Icons.filter_alt_off_outlined),
+                    label: Text(strings.clearAll),
+                  ),
+                ),
+              ],
 
               const SizedBox(height: 16),
 
@@ -510,11 +709,9 @@ class _HomeScreenState extends State<HomeScreen> {
           if (index == 2) _openHelp();
 
           if (index == 3) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Events are coming in a future update.'),
-              ),
-            );
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(strings.eventsComingSoon)));
           }
 
           if (index == 4) {
@@ -523,33 +720,53 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           }
         },
-        destinations: const [
+        destinations: [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
-            label: 'Home',
+            label: strings.home,
           ),
           NavigationDestination(
             icon: Icon(Icons.map_outlined),
             selectedIcon: Icon(Icons.map),
-            label: 'Resources',
+            label: strings.resources,
           ),
           NavigationDestination(
             icon: Icon(Icons.handshake_outlined),
-            label: 'Help',
+            label: strings.help,
           ),
           NavigationDestination(
             icon: Icon(Icons.event_outlined),
-            label: 'Events',
+            label: strings.events,
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline),
-            label: 'Profile',
+            label: strings.profile,
           ),
         ],
       ),
     );
   }
+}
+
+extension _HomeStrings on AppStrings {
+  String get currentLocation =>
+      spanish ? 'Ubicación actual' : 'Current location';
+
+  String get lastLocationFallback => spanish
+      ? 'No se pudo obtener tu ubicación. Se muestran resultados cerca de tu última ubicación.'
+      : 'Location unavailable. Showing results near your last location.';
+
+  String defaultLocationFallback(String area) => spanish
+      ? 'No se pudo obtener tu ubicación. Se muestran resultados de $area.'
+      : 'Location unavailable. Showing $area as a fallback.';
+
+  String get browseNearbyRequests =>
+      spanish ? 'Ver solicitudes cercanas' : 'Browse nearby requests';
+
+  String get eventsComingSoon => spanish
+      ? 'Los eventos estarán disponibles en una próxima actualización.'
+      : 'Events are coming in a future update.';
 }
 
 /// Reusable Home screen action card.

@@ -1,5 +1,6 @@
-
 import 'package:flutter/material.dart';
+
+import '../../../core/localization/app_language.dart';
 
 import '../models/community_resource.dart';
 
@@ -31,31 +32,22 @@ class ResourceCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Chip(
-                label: Text(resource.categoryLabel),
-              ),
+              Chip(label: Text(resource.categoryLabel)),
               const SizedBox(height: 8),
-              Text(
-                resource.name,
-                style: theme.textTheme.titleMedium,
-              ),
+              Text(resource.name, style: theme.textTheme.titleMedium),
               const SizedBox(height: 8),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
-                    Icons.location_on_outlined,
-                    size: 18,
-                  ),
+                  const Icon(Icons.location_on_outlined, size: 18),
                   const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(resource.address),
-                  ),
+                  Expanded(child: Text(resource.address)),
                 ],
               ),
               const SizedBox(height: 8),
               Text(
-                'Last verified: ${resource.verificationDate}',
+                AppStrings.of(context)
+                    .publicVerifiedDate(resource.verificationDate),
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 8),
@@ -63,7 +55,7 @@ class ResourceCard extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   Text(
-                    'View details',
+                    AppStrings.of(context).publicViewDetails,
                     style: TextStyle(
                       color: theme.colorScheme.primary,
                       fontWeight: FontWeight.w600,

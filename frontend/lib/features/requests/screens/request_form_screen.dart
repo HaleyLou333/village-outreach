@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/accessibility/reviewed_voice_input.dart';
+import '../../../core/localization/app_language.dart';
 import '../models/help_request.dart';
 import '../services/request_service.dart';
 
@@ -109,16 +111,16 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
     final trimmed = value?.trim() ?? '';
 
     if (trimmed.isEmpty) {
-      return '$fieldName is required.';
+      return AppStrings.of(context).requiredField(fieldName);
     }
 
     if (trimmed.length > maxLength) {
-      return '$fieldName must be $maxLength characters or fewer.';
+      return AppStrings.of(context).maxLengthField(fieldName, maxLength);
     }
 
     if (trimmed.contains('\u0000') ||
         trimmed.runes.any((rune) => rune >= 0xD800 && rune <= 0xDFFF)) {
-      return '$fieldName contains unsupported characters.';
+      return AppStrings.of(context).unsupportedField(fieldName);
     }
 
     return null;
@@ -243,7 +245,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
       if (!mounted) return;
 
       setState(() {
-        _error = 'Unable to save the request. Please try again.';
+        _error = AppStrings.of(context).saveRequestError;
       });
     } finally {
       if (mounted) {
@@ -256,7 +258,8 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _isEditing ? 'Edit Request' : 'Request Help';
+    final strings = AppStrings.of(context);
+    final title = _isEditing ? strings.editRequest : strings.requestHelp;
 
     return PopScope(
       canPop: !_saving,
@@ -270,8 +273,8 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
             children: [
               Text(
                 _isEditing
-                    ? 'Update your request details.'
-                    : 'Tell your neighbors what help you need.',
+                    ? strings.updateRequestIntro
+                    : strings.createRequestIntro,
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 24),
@@ -281,28 +284,33 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                 enabled: !_saving,
                 maxLength: 120,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Request title',
-                  hintText: 'Need help picking up groceries',
+                decoration: InputDecoration(
+                  labelText: strings.requestTitle,
+                  hintText: strings.requestTitleHint,
                   border: OutlineInputBorder(),
                 ),
-                validator: (value) => _validateText(value, 'Title', 120),
+                validator: (value) =>
+                    _validateText(value, strings.titleField, 120),
               ),
 
               const SizedBox(height: 12),
 
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 // Updated for current Flutter versions.
                 initialValue: _category,
-                decoration: const InputDecoration(
-                  labelText: 'Category',
+                decoration: InputDecoration(
+                  labelText: strings.categoryField,
                   border: OutlineInputBorder(),
                 ),
                 items: requestCategories.entries
                     .map(
                       (entry) => DropdownMenuItem(
                         value: entry.key,
-                        child: Text(entry.value),
+                        child: Text(
+                          strings.requestCategory(entry.key),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     )
                     .toList(),
@@ -312,7 +320,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                         setState(() => _category = value);
                       },
                 validator: (value) =>
-                    value == null ? 'Select a category.' : null,
+                    value == null ? strings.selectCategory : null,
               ),
 
               const SizedBox(height: 24),
@@ -324,29 +332,55 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                 minLines: 4,
                 maxLines: 8,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Description',
-                  hintText: 'Describe the help you need...',
+                decoration: InputDecoration(
+                  labelText: strings.descriptionField,
+                  hintText: strings.descriptionHint,
                   border: OutlineInputBorder(),
                   alignLabelWithHint: true,
                 ),
-                validator: (value) => _validateText(value, 'Description', 4000),
+                validator: (value) =>
+                    _validateText(value, strings.descriptionField, 4000),
+              ),
+
+              const SizedBox(height: 12),
+              ReviewedVoiceInput(
+                enabled: !_saving,
+                onAccepted: (transcript) {
+                  final previous = _descriptionController.text.trim();
+                  _descriptionController.text = previous.isEmpty
+                      ? transcript
+                      : '$previous\n$transcript';
+                  _descriptionController.selection = TextSelection.collapsed(
+                    offset: _descriptionController.text.length,
+                  );
+                  _onFormChanged();
+                },
               ),
 
               const SizedBox(height: 12),
 
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 // Updated for current Flutter versions.
                 initialValue: _urgency,
-                decoration: const InputDecoration(
-                  labelText: 'Urgency',
+                decoration: InputDecoration(
+                  labelText: strings.urgencyField,
                   border: OutlineInputBorder(),
                 ),
-                items: const [
-                  DropdownMenuItem(value: 'standard', child: Text('Standard')),
+                items: [
+                  DropdownMenuItem(
+                    value: 'standard',
+                    child: Text(
+                      strings.standardUrgency,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                   DropdownMenuItem(
                     value: 'time_sensitive',
-                    child: Text('Time-sensitive'),
+                    child: Text(
+                      strings.timeSensitiveUrgency,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
                 onChanged: _saving
@@ -361,23 +395,26 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
               const SizedBox(height: 24),
 
               if (widget.nearbyArea != null && !_isEditing)
-                const ListTile(
-                  leading: Icon(Icons.location_on_outlined),
-                  title: Text('Approximate current location'),
+                ListTile(
+                  leading: const Icon(Icons.location_on_outlined),
+                  title: Text(strings.approximateCurrentLocation),
                 )
               else
                 DropdownButtonFormField<RequestArea>(
-                  // Updated for current Flutter versions.
+                  isExpanded: true,
                   initialValue: _area,
-                  decoration: const InputDecoration(
-                    labelText: 'Area',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: strings.areaField,
+                    border: const OutlineInputBorder(),
                   ),
                   items: _availableAreas
                       .map(
                         (area) => DropdownMenuItem(
                           value: area,
-                          child: Text(area.name),
+                          child: Text(
+                            area.name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       )
                       .toList(),
@@ -387,14 +424,13 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                           setState(() => _area = value);
                         },
                   validator: (value) =>
-                      value == null ? 'Select an area.' : null,
+                      value == null ? strings.selectArea : null,
                 ),
 
               const SizedBox(height: 12),
 
               Text(
-                'Your selected area is used to display your '
-                'request to nearby neighbors.',
+                strings.requestAreaExplanation,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
 
@@ -419,10 +455,10 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     : const Icon(Icons.send_outlined),
                 label: Text(
                   _saving
-                      ? 'Saving...'
+                      ? strings.requestSaving
                       : _isEditing
-                      ? 'Save Changes'
-                      : 'Submit Request',
+                      ? strings.requestSaveChanges
+                      : strings.requestSubmit,
                 ),
               ),
 

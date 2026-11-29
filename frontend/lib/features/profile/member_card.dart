@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../core/localization/app_language.dart';
 import '../requests/services/request_service.dart';
 
 class MemberCard {
@@ -94,6 +95,7 @@ class MemberAvatar extends StatelessWidget {
 }
 
 Future<void> showMemberCard(BuildContext context, Future<MemberCard> member) {
+  final strings = AppStrings.of(context);
   final result = member.then<MemberCard?>(
     (card) => card,
     onError: (Object _) => null,
@@ -103,12 +105,12 @@ Future<void> showMemberCard(BuildContext context, Future<MemberCard> member) {
     builder: (context) => AlertDialog(
       alignment: Alignment.center,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      semanticLabel: 'Member profile',
+      semanticLabel: strings.memberProfile,
       scrollable: true,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: Text(strings.close),
         ),
       ],
       content: SizedBox(
@@ -123,7 +125,7 @@ Future<void> showMemberCard(BuildContext context, Future<MemberCard> member) {
               );
             }
             final card = snapshot.data;
-            if (card == null) return const Text('Member profile unavailable.');
+            if (card == null) return Text(strings.memberProfileUnavailable);
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -141,9 +143,7 @@ Future<void> showMemberCard(BuildContext context, Future<MemberCard> member) {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  card.completed == 1
-                      ? '1 request helped'
-                      : '${card.completed} requests helped',
+                  strings.volunteerCompleted(card.completed),
                   textAlign: TextAlign.center,
                 ),
                 if (card.badges.isNotEmpty) ...[
@@ -155,7 +155,7 @@ Future<void> showMemberCard(BuildContext context, Future<MemberCard> member) {
                       for (final badge in card.badges)
                         Chip(
                           avatar: const Icon(Icons.workspace_premium_outlined),
-                          label: Text(badge),
+                          label: Text(strings.volunteerBadgeLabel(badge)),
                         ),
                     ],
                   ),
