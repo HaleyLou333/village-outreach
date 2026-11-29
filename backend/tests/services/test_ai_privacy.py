@@ -67,3 +67,7 @@ def test_coordinate_redaction():
     )
 
     assert result == "Need help near [COORDINATES]"
+
+
+def test_provider_safety_blocks_coordinates_only():
+    assert is_safe_for_provider("[COORDINATES]") is False

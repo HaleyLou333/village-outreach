@@ -46,6 +46,7 @@ def is_safe_for_provider(text: str) -> bool:
         "[EMAIL]",
         "[PHONE]",
         "[PROFILE_ID]",
+        "[COORDINATES]",
     }:
         return False
 
