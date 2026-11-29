@@ -71,3 +71,11 @@ def test_coordinate_redaction():
 
 def test_provider_safety_blocks_coordinates_only():
     assert is_safe_for_provider("[COORDINATES]") is False
+
+
+def test_profile_id_redaction():
+    result = sanitize_text(
+        "profile_id=12345 needs food assistance"
+    )
+
+    assert result == "[PROFILE_ID] needs food assistance"

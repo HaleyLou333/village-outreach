@@ -24,6 +24,12 @@ def sanitize_text(text: str) -> str:
         text,
     )
 
+    text = re.sub(
+        r"profile_id=\S+",
+        "[PROFILE_ID]",
+        text,
+    )
+
     # TODO:
     # [PERSON]
     # [PROFILE_ID]
