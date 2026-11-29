@@ -7,11 +7,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.assistance_windows import router as assistance_window_router
 from app.api.member_cards import router as member_card_router
 from app.api.messages import router as message_router
 from app.api.notifications import router as notification_router
 from app.api.offers import router as offer_router
 from app.api.profiles import router as profile_router
+from app.api.ratings import router as rating_router
 from app.api.reports import router as report_router
 from app.api.requests import router as request_router
 from app.api.resource_guides import router as resource_guide_router
@@ -22,6 +24,8 @@ app.include_router(profile_router)
 app.include_router(member_card_router)
 app.include_router(request_router)
 app.include_router(offer_router)
+app.include_router(rating_router)
+app.include_router(assistance_window_router)
 app.include_router(message_router)
 app.include_router(notification_router)
 app.include_router(resource_router)
