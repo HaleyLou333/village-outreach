@@ -97,6 +97,58 @@ void main() {
     expect(find.text('Find food nearby.'), findsOneWidget);
     expect(find.text('Source reviewed: 2026-11-01'), findsOneWidget);
   });
+
+  testWidgets('Load more uses the submitted filters until the next search', (
+    tester,
+  ) async {
+    final guides = [
+      for (var i = 1; i <= 21; i++)
+        ResourceGuide(
+          id: '$i',
+          title: 'Phoenix guide $i',
+          category: 'food_assistance',
+          area: 'Phoenix',
+          sourceUrl: 'https://example.org',
+          reviewedAt: DateTime.utc(2026, 11, 1),
+        ),
+      ResourceGuide(
+        id: 'mesa',
+        title: 'Mesa library',
+        category: 'library',
+        area: 'Mesa',
+        sourceUrl: 'https://example.org',
+        reviewedAt: DateTime.utc(2026, 11, 1),
+      ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(home: ResourceGuideScreen(repository: FakeGuides(guides))),
+    );
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextField);
+    final search = find.widgetWithText(FilledButton, 'Search guides');
+    await tester.enterText(fields.at(0), ' Phoenix ');
+    await tester.enterText(fields.at(1), ' FOOD_ASSISTANCE ');
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(fields.at(0), 'Mesa');
+    await tester.enterText(fields.at(1), 'library');
+    final loadMore = find.widgetWithText(OutlinedButton, 'Load more');
+    final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(loadMore, 250, scrollable: scrollable);
+    await tester.tap(loadMore);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Phoenix guide 21'), findsOneWidget);
+
+    await tester.scrollUntilVisible(search, -250, scrollable: scrollable);
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mesa library'), findsOneWidget);
+    expect(find.text('Phoenix guide 1'), findsNothing);
+  });
 }
 
 class _FailingDetailRepository implements ResourceGuideRepository {

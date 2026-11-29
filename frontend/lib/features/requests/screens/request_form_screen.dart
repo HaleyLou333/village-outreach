@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../../core/localization/app_language.dart';
 import '../../../core/accessibility/reviewed_voice_input.dart';
-
+import '../../../core/localization/app_language.dart';
 import '../models/help_request.dart';
 import '../services/request_service.dart';
 
@@ -17,6 +16,7 @@ class RequestArea {
 }
 
 const requestAreas = [
+  RequestArea('Oklahoma City Metro', 35.4676, -97.5164),
   RequestArea('Central Phoenix', 33.4484, -112.0740),
   RequestArea('Downtown Tempe', 33.4255, -111.9400),
   RequestArea('Downtown Mesa', 33.4152, -111.8315),
@@ -34,11 +34,13 @@ const requestCategories = {
 class RequestFormScreen extends StatefulWidget {
   final HelpRequest? existingRequest;
   final RequestRepository? requestRepository;
+  final RequestArea? nearbyArea;
 
   const RequestFormScreen({
     super.key,
     this.existingRequest,
     this.requestRepository,
+    this.nearbyArea,
   });
 
   @override
@@ -88,7 +90,8 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
         ...requestAreas.where((area) => area.name != existing.area),
       ];
     } else {
-      _availableAreas = [...requestAreas];
+      _area = widget.nearbyArea;
+      _availableAreas = _area == null ? requestAreas : [_area!];
     }
   }
 
@@ -391,35 +394,43 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
 
               const SizedBox(height: 24),
 
-              DropdownButtonFormField<RequestArea>(
-                isExpanded: true,
-                // Updated for current Flutter versions.
-                initialValue: _area,
-                decoration: InputDecoration(
-                  labelText: strings.areaField,
-                  border: OutlineInputBorder(),
+              if (widget.nearbyArea != null && !_isEditing)
+                ListTile(
+                  leading: const Icon(Icons.location_on_outlined),
+                  title: Text(strings.approximateCurrentLocation),
+                )
+              else
+                DropdownButtonFormField<RequestArea>(
+                  isExpanded: true,
+                  initialValue: _area,
+                  decoration: InputDecoration(
+                    labelText: strings.areaField,
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: _availableAreas
+                      .map(
+                        (area) => DropdownMenuItem(
+                          value: area,
+                          child: Text(
+                            area.name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _saving
+                      ? null
+                      : (value) {
+                          setState(() => _area = value);
+                        },
+                  validator: (value) =>
+                      value == null ? strings.selectArea : null,
                 ),
-                items: _availableAreas
-                    .map(
-                      (area) => DropdownMenuItem(
-                        value: area,
-                        child: Text(area.name, overflow: TextOverflow.ellipsis),
-                      ),
-                    )
-                    .toList(),
-                onChanged: _saving
-                    ? null
-                    : (value) {
-                        setState(() => _area = value);
-                      },
-                validator: (value) => value == null ? strings.selectArea : null,
-              ),
 
               const SizedBox(height: 12),
 
               Text(
-                'Your selected area is used to display your '
-                'request to nearby neighbors.',
+                strings.requestAreaExplanation,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
 

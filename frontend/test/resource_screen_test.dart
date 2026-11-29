@@ -158,9 +158,9 @@ void main() {
       expect(repository.lastArea, isNull);
       expect(repository.lastLatitude, 35.4676);
       expect(repository.lastLongitude, -97.5164);
-      expect(repository.lastRadius, 10);
+      expect(repository.lastRadius, 25);
 
-      expect(find.text('Showing resources within 10 km'), findsOneWidget);
+      expect(find.text('Showing resources within 25 km'), findsOneWidget);
     });
 
     testWidgets('Denied location preserves manual resource access', (
@@ -197,6 +197,42 @@ void main() {
       await scrollTo(tester, find.textContaining('No resources found'));
 
       expect(find.textContaining('No resources found'), findsOneWidget);
+    });
+
+    testWidgets('Empty nearby search falls back to the default area', (
+      tester,
+    ) async {
+      final repository = FakeResourceRepository()..resources = [];
+
+      await openResources(
+        tester,
+        repository: repository,
+        location: const ResourceLocationResult(
+          status: ResourceLocationStatus.available,
+          latitude: 35.4676,
+          longitude: -97.5164,
+        ),
+      );
+      await tester.tap(find.text('Use my current location'));
+      await tester.pumpAndSettle();
+
+      final browseDefaultArea = find.text('Browse Oklahoma City Metro');
+      await scrollTo(tester, browseDefaultArea);
+      expect(
+        find.text('No resources found within 25 km of your location.'),
+        findsOneWidget,
+      );
+
+      repository.resources = [makeResource()];
+      await tester.tap(browseDefaultArea);
+      await tester.pumpAndSettle();
+
+      expect(repository.lastArea, 'Oklahoma City Metro');
+      expect(repository.lastLatitude, isNull);
+      expect(repository.lastLongitude, isNull);
+      expect(repository.lastRadius, isNull);
+      await scrollTo(tester, find.text('Downtown Library'));
+      expect(find.text('Downtown Library'), findsOneWidget);
     });
 
     testWidgets('Displays an API failure and allows retry', (tester) async {

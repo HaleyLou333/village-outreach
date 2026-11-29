@@ -18,6 +18,8 @@ class _ResourceGuideScreenState extends State<ResourceGuideScreen> {
   late final ResourceGuideRepository _repository;
   final _area = TextEditingController();
   final _category = TextEditingController();
+  String _appliedArea = '';
+  String _appliedCategory = '';
   List<ResourceGuide> _guides = [];
   bool _loading = false;
   bool _hasMore = false;
@@ -31,16 +33,26 @@ class _ResourceGuideScreenState extends State<ResourceGuideScreen> {
     _load();
   }
 
+  Future<void> _search() {
+    _appliedArea = _area.text.trim();
+    _appliedCategory = _category.text.trim().toLowerCase();
+    return _load();
+  }
+
   Future<void> _load({bool more = false}) async {
     final generation = ++_generation;
     setState(() {
       _loading = true;
       _error = null;
+      if (!more) {
+        _guides = [];
+        _hasMore = false;
+      }
     });
     try {
       final guides = await _repository.list(
-        area: _area.text.trim(),
-        category: _category.text.trim().toLowerCase(),
+        area: _appliedArea,
+        category: _appliedCategory,
         offset: more ? _guides.length : 0,
       );
       if (!mounted || generation != _generation) return;
@@ -94,7 +106,7 @@ class _ResourceGuideScreenState extends State<ResourceGuideScreen> {
           ),
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: _loading ? null : () => _load(),
+            onPressed: _loading ? null : _search,
             child: Text(AppStrings.of(context).guideSearch),
           ),
           if (_loading)
@@ -110,7 +122,7 @@ class _ResourceGuideScreenState extends State<ResourceGuideScreen> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
             OutlinedButton(
-              onPressed: () => _load(),
+              onPressed: () => _load(more: _guides.isNotEmpty),
               child: Text(AppStrings.of(context).guideRetry),
             ),
           ],
@@ -142,7 +154,7 @@ class _ResourceGuideScreenState extends State<ResourceGuideScreen> {
                 ),
               ),
             ),
-          if (_hasMore && !_loading)
+          if (_hasMore && !_loading && _error == null)
             OutlinedButton(
               onPressed: () => _load(more: true),
               child: Text(AppStrings.of(context).guideLoadMore),

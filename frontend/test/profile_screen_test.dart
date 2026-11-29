@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:village_outreach/core/localization/app_language.dart';
 import 'package:village_outreach/features/profile/profile_screen.dart';
 import 'package:village_outreach/features/profile/profile_service.dart';
 import 'package:village_outreach/features/profile/user_profile.dart';
@@ -32,9 +37,16 @@ class FakeAccountProfileService extends ProfileService {
 
   bool failSave = false;
   bool failLoad = false;
+  Future<Uint8List?>? pendingPhoto;
 
   int loadCalls = 0;
   int saveCalls = 0;
+  VolunteerProgress progress = const VolunteerProgress(
+    completedHelpCount: 0,
+    badgeLabels: [],
+    nextLabel: 'First Help',
+    nextTarget: 1,
+  );
 
   FakeAccountProfileService()
     : super(
@@ -68,6 +80,12 @@ class FakeAccountProfileService extends ProfileService {
 
     return makeProfile();
   }
+
+  @override
+  Future<Uint8List?> getPhoto() async => await pendingPhoto;
+
+  @override
+  Future<VolunteerProgress> getVolunteerProgress() async => progress;
 
   @override
   Future<UserProfile> updateDisplayName(String name) async {
@@ -172,6 +190,56 @@ Future<void> editName(WidgetTester tester, String name) async {
 // ============================================================
 
 void main() {
+  testWidgets('Spanish settings render while the optional photo is pending', (
+    tester,
+  ) async {
+    final photo = Completer<Uint8List?>();
+    final service = FakeAccountProfileService()..pendingPhoto = photo.future;
+    SharedPreferences.setMockInitialValues({});
+    final language = AppLanguageController();
+    await language.select('es');
+    addTearDown(language.dispose);
+    await tester.pumpWidget(
+      AppLanguageScope(
+        controller: language,
+        child: MaterialApp(home: ProfileScreen(profileService: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Subir foto'), findsOneWidget);
+    expect(find.byKey(const Key('profile-display-name')), findsOneWidget);
+    expect(photo.isCompleted, isFalse);
+    photo.complete(null);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'Volunteer progress shows the first goal and allows badge selection',
+    (tester) async {
+      final service = FakeAccountProfileService();
+      await openProfile(tester, service);
+      expect(find.text('Volunteer level 1'), findsOneWidget);
+      expect(find.text('Next badge: First Help (0/1)'), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsNothing);
+
+      service.progress = const VolunteerProgress(
+        completedHelpCount: 5,
+        badgeLabels: ['First Help', 'Helping Hand'],
+        nextLabel: 'Community Helper',
+        nextTarget: 10,
+      );
+      await tester.tap(find.byTooltip('Refresh profile'));
+      await tester.pumpAndSettle();
+      expect(find.text('Volunteer level 3'), findsOneWidget);
+      expect(find.text('Next badge: Community Helper (5/10)'), findsOneWidget);
+      final firstHelp = find.widgetWithText(ChoiceChip, 'First Help');
+      await tester.ensureVisible(firstHelp);
+      await tester.tap(firstHelp);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(firstHelp).selected, isTrue);
+    },
+  );
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('CCVO-70 Account Settings', () {

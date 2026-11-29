@@ -1,17 +1,13 @@
 import 'package:flutter/material.dart';
-
-import '../../../core/localization/app_language.dart';
-
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../../core/localization/app_language.dart';
 import '../models/community_resource.dart';
 import '../services/location_service.dart';
 import '../services/resource_service.dart';
 import '../widgets/resource_card.dart';
 import 'resource_detail_screen.dart';
 import 'resource_guide_screen.dart';
-import 'organization_resource_editor_screen.dart';
-import '../services/organization_resource_service.dart';
 
 class ResourceScreen extends StatefulWidget {
   final ResourceRepository? repository;
@@ -24,7 +20,11 @@ class ResourceScreen extends StatefulWidget {
 }
 
 class _ResourceScreenState extends State<ResourceScreen> {
-  final _areaController = TextEditingController(text: 'Oklahoma City Metro');
+  static const _defaultArea = 'Oklahoma City Metro';
+  static const _pageSize = 100;
+  static const _nearbyRadiusKm = 25;
+
+  final _areaController = TextEditingController(text: _defaultArea);
 
   late final ResourceRepository _repository;
   late final ResourceLocationRepository _locationRepository;
@@ -49,27 +49,11 @@ class _ResourceScreenState extends State<ResourceScreen> {
   double? _longitude;
 
   int _generation = 0;
-  late final Future<bool> _canManageOrganizations;
-
-  Future<bool> _checkManagementAccess() async {
-    OrganizationResourceService? service;
-    try {
-      service = OrganizationResourceService();
-      return (await service.memberships()).any((m) => m.canManage);
-    } catch (_) {
-      return false;
-    } finally {
-      service?.dispose();
-    }
-  }
-
-  static const _pageSize = 100;
 
   @override
   void initState() {
     super.initState();
 
-    _canManageOrganizations = _checkManagementAccess();
     _ownsRepository = widget.repository == null;
 
     _repository = widget.repository ?? ResourceService();
@@ -102,7 +86,7 @@ class _ResourceScreenState extends State<ResourceScreen> {
         area: _activeArea,
         latitude: _latitude,
         longitude: _longitude,
-        radiusKm: _latitude != null ? 10 : null,
+        radiusKm: _latitude != null ? _nearbyRadiusKm.toDouble() : null,
         limit: _pageSize,
         offset: append ? _resources.length : 0,
       );
@@ -328,16 +312,33 @@ class _ResourceScreenState extends State<ResourceScreen> {
     }
 
     if (_resources.isEmpty) {
+      final strings = AppStrings.of(context);
+      if (_activeArea == null) {
+        return Column(
+          children: [
+            Text(
+              strings.publicEmptyNearby(_nearbyRadiusKm),
+              textAlign: TextAlign.center,
+            ),
+            TextButton(
+              onPressed: _locating
+                  ? null
+                  : () {
+                      _areaController.text = _defaultArea;
+                      _searchByArea();
+                    },
+              child: Text(strings.publicBrowseArea(_defaultArea)),
+            ),
+          ],
+        );
+      }
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
           children: [
             const Icon(Icons.search_off, size: 48),
             const SizedBox(height: 12),
-            Text(
-              AppStrings.of(context).publicEmpty,
-              textAlign: TextAlign.center,
-            ),
+            Text(strings.publicEmpty, textAlign: TextAlign.center),
           ],
         ),
       );
@@ -411,25 +412,6 @@ class _ResourceScreenState extends State<ResourceScreen> {
               ),
             ),
           ),
-          FutureBuilder<bool>(
-            future: _canManageOrganizations,
-            builder: (context, snapshot) => snapshot.data == true
-                ? IconButton(
-                    tooltip: AppStrings.of(context)
-                        .publicOrganizationManagement,
-                    icon: const Icon(Icons.business),
-                    onPressed: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              const OrganizationResourceEditorScreen(),
-                        ),
-                      );
-                      if (mounted) await _loadResources();
-                    },
-                  )
-                : const SizedBox.shrink(),
-          ),
         ],
       ),
       body: SafeArea(
@@ -495,7 +477,8 @@ class _ResourceScreenState extends State<ResourceScreen> {
               Text(
                 _activeArea != null
                     ? AppStrings.of(context).publicShowingArea(_activeArea!)
-                    : AppStrings.of(context).publicShowingNearby,
+                    : AppStrings.of(context)
+                          .publicShowingNearby(_nearbyRadiusKm),
                 style: theme.textTheme.bodySmall,
               ),
 

@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/localization/app_language.dart';
 import 'profile_service.dart';
 import 'user_profile.dart';
-import '../../core/localization/app_language.dart';
+import 'volunteer_progress_card.dart';
 
 class ProfileScreen extends StatefulWidget {
   // Optional dependencies for automated testing.
@@ -23,6 +28,85 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final TextEditingController _nameController = TextEditingController();
 
   UserProfile? _profile;
+  Future<VolunteerProgress?>? _volunteerProgress;
+  String? _featuredBadge;
+  Uint8List? _photo;
+  bool _updatingPhoto = false;
+  int _photoGeneration = 0;
+  static const _maxPhotoBytes = 256 * 1024;
+
+  Future<void> _loadPhoto(String userId) async {
+    final generation = ++_photoGeneration;
+    try {
+      final photo = await _service.getPhoto();
+      if (!mounted ||
+          _profile?.id != userId ||
+          generation != _photoGeneration) {
+        return;
+      }
+      setState(() => _photo = photo);
+    } catch (_) {
+      // The photo can be retried separately from other profile settings.
+    }
+  }
+
+  Future<void> _updatePhoto({required bool remove}) async {
+    final userId = _profile?.id;
+    if (userId == null || _updatingPhoto) return;
+    setState(() => _updatingPhoto = true);
+    try {
+      Uint8List? photo;
+      if (remove) {
+        await _service.removePhoto();
+      } else {
+        final picked = await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 384,
+          maxHeight: 384,
+          imageQuality: 80,
+          requestFullMetadata: false,
+        );
+        if (picked == null || !mounted || _profile?.id != userId) return;
+        if (await picked.length() > _maxPhotoBytes) {
+          if (!mounted || _profile?.id != userId) return;
+          throw FormatException(AppStrings.of(context).profileSmallerPhoto);
+        }
+        final bytes = await picked.readAsBytes();
+        if (bytes.isEmpty || bytes.length > _maxPhotoBytes) {
+          if (!mounted || _profile?.id != userId) return;
+          throw FormatException(AppStrings.of(context).profileSupportedPhoto);
+        }
+        if (!mounted || _profile?.id != userId) return;
+        photo = await _service.uploadPhoto(bytes);
+      }
+      if (!mounted || _profile?.id != userId) return;
+      ++_photoGeneration;
+      setState(() => _photo = photo);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            remove
+                ? AppStrings.of(context).profilePhotoRemoved
+                : AppStrings.of(context).profilePhotoUpdated,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted && _profile?.id == userId) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is FormatException
+                  ? error.message
+                  : AppStrings.of(context).profilePhotoUpdateFailed,
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updatingPhoto = false);
+    }
+  }
 
   String? _error;
 
@@ -44,7 +128,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// Retrieves the authenticated user's profile.
   Future<void> _loadProfile() async {
     // Prevent refresh from overwriting unsaved changes.
-    if (_editing || _saving || _signingOut) return;
+    if (_editing || _saving || _signingOut || _updatingPhoto) return;
 
     setState(() {
       _loading = true;
@@ -57,10 +141,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
 
       setState(() {
+        if (_profile?.id != profile.id) {
+          _featuredBadge = null;
+          _photo = null;
+        }
         _profile = profile;
+        _volunteerProgress = _service
+            .getVolunteerProgress()
+            .then<VolunteerProgress?>(
+              (progress) => progress,
+              onError: (Object _) => null,
+            );
         _nameController.text = profile.displayName;
         _editing = false;
       });
+      unawaited(_loadPhoto(profile.id));
     } catch (error) {
       if (!mounted) return;
 
@@ -152,7 +247,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   /// CCVO-70: Signs out of the authenticated session.
   Future<void> _signOut() async {
-    if (_signingOut || _saving || _loading) return;
+    if (_signingOut || _saving || _loading || _updatingPhoto) return;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -235,14 +330,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final strings = AppStrings.of(context);
 
     return PopScope(
-      canPop: !_saving && !_signingOut,
+      canPop: !_saving && !_signingOut && !_updatingPhoto,
       child: Scaffold(
         appBar: AppBar(
           title: Text(strings.settings),
           actions: [
             IconButton(
               tooltip: strings.refreshProfile,
-              onPressed: _loading || _saving || _editing || _signingOut
+              onPressed:
+                  _loading ||
+                      _saving ||
+                      _editing ||
+                      _signingOut ||
+                      _updatingPhoto
                   ? null
                   : _loadProfile,
               icon: const Icon(Icons.refresh),
@@ -258,12 +358,98 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   padding: const EdgeInsets.all(24),
                   children: [
                     // Profile avatar.
-                    const Center(
-                      child: CircleAvatar(
-                        radius: 42,
-                        child: Icon(Icons.person_outline, size: 44),
-                      ),
+                    FutureBuilder<VolunteerProgress?>(
+                      future: _volunteerProgress,
+                      builder: (context, snapshot) {
+                        final badges =
+                            snapshot.data?.badgeLabels ?? const <String>[];
+                        final badge = badges.contains(_featuredBadge)
+                            ? _featuredBadge
+                            : badges.lastOrNull;
+                        final colors = theme.colorScheme;
+                        return Center(
+                          child: Semantics(
+                            label: badge == null
+                                ? strings.profileAvatar
+                                : strings.volunteerAvatarBadge(badge),
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: badge == null
+                                          ? Colors.transparent
+                                          : colors.primary,
+                                      width: 3,
+                                    ),
+                                  ),
+                                  child: CircleAvatar(
+                                    radius: 42,
+                                    foregroundImage: _photo == null
+                                        ? null
+                                        : MemoryImage(_photo!),
+                                    onForegroundImageError: _photo == null
+                                        ? null
+                                        : (_, _) {},
+                                    child: const Icon(
+                                      Icons.person_outline,
+                                      size: 44,
+                                    ),
+                                  ),
+                                ),
+                                if (badge != null)
+                                  Positioned(
+                                    right: 0,
+                                    bottom: 0,
+                                    child: CircleAvatar(
+                                      radius: 15,
+                                      backgroundColor: colors.primary,
+                                      foregroundColor: colors.onPrimary,
+                                      child: const Icon(
+                                        Icons.workspace_premium,
+                                        size: 20,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
+                    if (profile != null)
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 8,
+                        children: [
+                          TextButton(
+                            onPressed: _updatingPhoto || _signingOut
+                                ? null
+                                : () => _updatePhoto(remove: false),
+                            child: Text(
+                              _photo == null
+                                  ? strings.profileUploadPhoto
+                                  : strings.profileChangePhoto,
+                            ),
+                          ),
+                          if (_photo != null)
+                            TextButton(
+                              onPressed: _updatingPhoto || _signingOut
+                                  ? null
+                                  : () => _updatePhoto(remove: true),
+                              child: Text(strings.profileRemovePhoto),
+                            ),
+                        ],
+                      ),
+                    if (profile != null)
+                      Text(
+                        strings.profilePhotoHint,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall,
+                      ),
 
                     const SizedBox(height: 24),
 
@@ -353,6 +539,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         leading: const Icon(Icons.info_outline),
                         title: Text(strings.accountStatus),
                         subtitle: Text(profile.status),
+                      ),
+                      FutureBuilder<VolunteerProgress?>(
+                        future: _volunteerProgress,
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState ==
+                              ConnectionState.waiting) {
+                            return ListTile(
+                              title: Text(strings.profileVolunteerLoading),
+                            );
+                          }
+                          final progress = snapshot.data;
+                          if (snapshot.hasError || progress == null) {
+                            return ListTile(
+                              title: Text(strings.profileVolunteerUnavailable),
+                            );
+                          }
+                          return VolunteerProgressCard(
+                            progress: progress,
+                            featuredBadge: _featuredBadge,
+                            onBadgeSelected: (badge) =>
+                                setState(() => _featuredBadge = badge),
+                          );
+                        },
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.badge_outlined),
+                        title: Text(strings.profileIdentityVerification),
+                        subtitle: Text(
+                          strings.profileVerificationStatus(
+                            _service.isEmailConfirmed,
+                          ),
+                        ),
                       ),
 
                       const SizedBox(height: 24),
@@ -450,7 +668,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     // CCVO-70: Sign-out control.
                     OutlinedButton.icon(
                       key: const Key('account-sign-out'),
-                      onPressed: _saving || _signingOut ? null : _signOut,
+                      onPressed: _saving || _signingOut || _updatingPhoto
+                          ? null
+                          : _signOut,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: theme.colorScheme.error,
                       ),

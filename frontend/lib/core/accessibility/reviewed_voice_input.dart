@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
@@ -27,10 +29,28 @@ class _ReviewedVoiceInputState extends State<ReviewedVoiceInput> {
   bool _listening = false;
   bool _busy = false;
   String _transcript = '';
+  Completer<void>? _finalTranscript;
+
+  Future<String?> _speechLocale(String language) async {
+    try {
+      final locales = await _speech.locales();
+      return locales
+          .where(
+            (locale) => locale.localeId.split(RegExp('[-_]')).first == language,
+          )
+          .firstOrNull
+          ?.localeId;
+    } catch (_) {
+      // Devices that cannot list languages may still recognize their default.
+      return null;
+    }
+  }
 
   @override
   void dispose() {
-    _speech.cancel();
+    final transcript = _finalTranscript;
+    if (transcript != null && !transcript.isCompleted) transcript.complete();
+    unawaited(_speech.cancel());
     super.dispose();
   }
 
@@ -51,19 +71,25 @@ class _ReviewedVoiceInputState extends State<ReviewedVoiceInput> {
         return;
       }
 
+      final locale = await _speechLocale(AppStrings.of(context).languageCode);
+      if (!mounted || !widget.enabled) return;
+
+      final transcript = Completer<void>();
+      _finalTranscript = transcript;
       _transcript = '';
-
-      setState(() => _listening = true);
-
       await _speech.listen(
+        listenOptions: stt.SpeechListenOptions(localeId: locale),
         onResult: (result) {
-          if (!mounted) return;
-
-          setState(() {
-            _transcript = result.recognizedWords;
-          });
+          if (!mounted ||
+              _finalTranscript != transcript ||
+              transcript.isCompleted) {
+            return;
+          }
+          _transcript = result.recognizedWords;
+          if (result.finalResult) transcript.complete();
         },
       );
+      if (mounted) setState(() => _listening = true);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -84,12 +110,16 @@ class _ReviewedVoiceInputState extends State<ReviewedVoiceInput> {
 
     try {
       await _speech.stop();
+      // On some devices stop returns before the recognizer reports its final text.
+      await _finalTranscript?.future.timeout(
+        stt.SpeechToText.defaultFinalTimeout +
+            const Duration(milliseconds: 250),
+        onTimeout: () {},
+      );
 
       if (!mounted) return;
-
-      setState(() {
-        _listening = false;
-      });
+      _finalTranscript = null;
+      setState(() => _listening = false);
 
       final accepted = await showDialog<String>(
         context: context,

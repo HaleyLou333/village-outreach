@@ -108,7 +108,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   }
 
   void _logOwnership(HelpRequest request) {
-    if (!kDebugMode) return;
+    if (!_showOwnershipDiagnostics) return;
 
     debugPrint(_diagnostics(request));
   }
@@ -157,7 +157,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
         _loadingProfile = false;
       });
 
-      if (kDebugMode) {
+      if (_showOwnershipDiagnostics) {
         debugPrint('Application profile loaded: ${profile.id}');
       }
 
@@ -678,12 +678,14 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
 
             Text(strings.manageYourRequest, style: theme.textTheme.titleLarge),
 
-            const SizedBox(height: 16),
-            RequestPhotoPanel(
-              key: ValueKey('request-photo-${request.id}'),
-              requestId: request.id,
-              repository: widget.photoRepository,
-            ),
+            if (widget.photoRepository != null) ...[
+              const SizedBox(height: 16),
+              RequestPhotoPanel(
+                key: ValueKey('request-photo-${request.id}'),
+                requestId: request.id,
+                repository: widget.photoRepository,
+              ),
+            ],
 
             const SizedBox(height: 16),
 

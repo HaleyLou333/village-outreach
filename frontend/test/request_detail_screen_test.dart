@@ -7,6 +7,7 @@ import 'package:village_outreach/features/profile/profile_service.dart';
 import 'package:village_outreach/features/offers/services/offer_service.dart';
 import 'package:village_outreach/features/profile/user_profile.dart';
 import 'package:village_outreach/features/requests/models/help_request.dart';
+import 'package:village_outreach/features/requests/photos/request_photo_panel.dart';
 import 'package:village_outreach/features/requests/screens/request_detail_screen.dart';
 import 'package:village_outreach/features/requests/services/request_service.dart';
 
@@ -235,6 +236,7 @@ void main() {
       await scrollToText(tester, 'Edit Request');
 
       expect(find.text('Edit Request'), findsOneWidget);
+      expect(find.byType(RequestPhotoPanel, skipOffstage: false), findsNothing);
 
       await scrollToText(tester, 'Mark Completed');
 

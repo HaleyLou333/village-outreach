@@ -110,9 +110,14 @@ class AppStrings {
       spanish ? 'Usar mi ubicación actual' : 'Use my current location';
   String publicShowingArea(String area) =>
       spanish ? 'Mostrando recursos en $area' : 'Showing resources in $area';
-  String get publicShowingNearby => spanish
-      ? 'Mostrando recursos en un radio de 10 km'
-      : 'Showing resources within 10 km';
+  String publicShowingNearby(int radiusKm) => spanish
+      ? 'Mostrando recursos en un radio de $radiusKm km'
+      : 'Showing resources within $radiusKm km';
+  String publicEmptyNearby(int radiusKm) => spanish
+      ? 'No se encontraron recursos en un radio de $radiusKm km de tu ubicación.'
+      : 'No resources found within $radiusKm km of your location.';
+  String publicBrowseArea(String area) =>
+      spanish ? 'Explorar $area' : 'Browse $area';
   String get publicMap => spanish ? 'Mapa' : 'Map';
   String get publicList => spanish ? 'Lista' : 'List';
   String get publicMapFallback => spanish
@@ -436,6 +441,8 @@ class AppStrings {
   String get standardUrgency => spanish ? 'Normal' : 'Standard';
   String get timeSensitiveUrgency => spanish ? 'Urgente' : 'Time-sensitive';
   String get areaField => spanish ? 'Zona' : 'Area';
+  String get approximateCurrentLocation =>
+      spanish ? 'Ubicación actual aproximada' : 'Approximate current location';
   String get selectArea => spanish ? 'Selecciona una zona.' : 'Select an area.';
   String get areaExplanation => spanish
       ? 'La zona seleccionada permite mostrar tu solicitud a vecinos cercanos.'
@@ -816,6 +823,83 @@ class AppStrings {
   String get profileSaveSuccess => spanish
       ? '¡Perfil actualizado correctamente!'
       : 'Profile updated successfully!';
+  String get profileAvatar => spanish ? 'Avatar del perfil' : 'Profile avatar';
+  String get profileUploadPhoto => spanish ? 'Subir foto' : 'Upload photo';
+  String get profileChangePhoto => spanish ? 'Cambiar foto' : 'Change photo';
+  String get profileRemovePhoto => spanish ? 'Quitar foto' : 'Remove photo';
+  String get profilePhotoHint => spanish
+      ? 'Tu foto aparece en tu perfil de miembro en las ofertas y los chats.'
+      : 'Your photo appears on your member card in offers and chats.';
+  String get profilePhotoRemoved =>
+      spanish ? 'Se quitó la foto del perfil.' : 'Profile photo removed.';
+  String get profilePhotoUpdated =>
+      spanish ? 'Se actualizó la foto del perfil.' : 'Profile photo updated.';
+  String get profilePhotoUpdateFailed => spanish
+      ? 'No se pudo actualizar tu foto. Inténtalo de nuevo.'
+      : 'Could not update your photo. Try again.';
+  String get profileSmallerPhoto =>
+      spanish ? 'Elige una foto más pequeña.' : 'Choose a smaller photo.';
+  String get profileSupportedPhoto => spanish
+      ? 'Elige una foto compatible de menos de 256 KB.'
+      : 'Choose a supported photo under 256 KB.';
+  String get profileVolunteerLoading => spanish
+      ? 'Cargando progreso de voluntariado…'
+      : 'Loading volunteer progress…';
+  String get profileVolunteerUnavailable => spanish
+      ? 'Progreso de voluntariado no disponible'
+      : 'Volunteer progress unavailable';
+  String get profileIdentityVerification =>
+      spanish ? 'Verificación de identidad' : 'Identity verification';
+  String profileVerificationStatus(bool? emailConfirmed) {
+    final unavailable = spanish
+        ? 'La verificación con un documento oficial no está disponible.'
+        : 'Government ID verification is unavailable.';
+    return switch (emailConfirmed) {
+      true =>
+        spanish
+            ? 'Correo confirmado. $unavailable'
+            : 'Email confirmed. $unavailable',
+      false =>
+        spanish
+            ? 'Confirmación de correo pendiente. $unavailable'
+            : 'Email confirmation pending. $unavailable',
+      null => unavailable,
+    };
+  }
+
+  String get memberProfile => spanish ? 'Perfil del miembro' : 'Member profile';
+  String get memberProfileUnavailable => spanish
+      ? 'Perfil del miembro no disponible.'
+      : 'Member profile unavailable.';
+  String get close => spanish ? 'Cerrar' : 'Close';
+  String volunteerBadgeLabel(String badge) => !spanish
+      ? badge
+      : switch (badge) {
+          'First Help' => 'Primera ayuda',
+          'Helping Hand' => 'Mano amiga',
+          'Community Helper' => 'Apoyo comunitario',
+          _ => badge,
+        };
+  String volunteerAvatarBadge(String badge) => spanish
+      ? 'Insignia de voluntariado: ${volunteerBadgeLabel(badge)}'
+      : 'Volunteer badge: $badge';
+  String volunteerLevel(int level) =>
+      spanish ? 'Nivel de voluntariado $level' : 'Volunteer level $level';
+  String get volunteerFirstBadge =>
+      spanish ? 'Gana tu primera insignia' : 'Earn your first badge';
+  String get volunteerChooseBadge => spanish
+      ? 'Elige una insignia para destacar'
+      : 'Choose a badge to feature';
+  String volunteerCompleted(int count) => spanish
+      ? (count == 1 ? '1 solicitud atendida' : '$count solicitudes atendidas')
+      : (count == 1 ? '1 request helped' : '$count requests helped');
+  String volunteerNextBadge(String? badge, int count, int target) {
+    final label = badge == null ? '' : volunteerBadgeLabel(badge);
+    return spanish
+        ? 'Próxima insignia: $label ($count/$target)'
+        : 'Next badge: $label ($count/$target)';
+  }
+
   String get profileSignOutTitle => spanish ? '¿Cerrar sesión?' : 'Sign Out?';
   String get profileUnsavedSignOut => spanish
       ? 'Se perderán los cambios no guardados del perfil. ¿Seguro que quieres cerrar sesión?'
