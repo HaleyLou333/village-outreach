@@ -7,6 +7,9 @@ as reusable dependencies. CCVO-5 adds authenticated profile read/update endpoint
 CCVO-7/8/9/35 add request persistence, creation, nearby browsing, details,
 and owner updates/completion/cancellation.
 
+For teammate setup through the first authenticated API call, see the
+[backend quickstart](QUICKSTART.md).
+
 ## Set up Python
 
 Run these PowerShell commands from `backend` with Python 3.13 installed:

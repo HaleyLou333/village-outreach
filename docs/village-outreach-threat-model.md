@@ -9,6 +9,10 @@ The Flutter app authenticates through Supabase and calls FastAPI over HTTPS. Fas
 | High | Someone creates misleading accounts or farms volunteer badges to gain trust. | Use verified email for account access and consider verified phone as a second contact check for ride eligibility. For an actual identity check, use a provider and store the check result and timestamp. Review any driver or vehicle eligibility separately. Keep badges private and use the existing accepted-offer and completion records. Treat unusual completion patterns as moderation signals if badges gain public visibility or rewards. |
 | High | A ride location feed exposes a rider or driver to tracking after a trip ends or through an unauthorized viewer. | Prototype in Android with synthetic trips. Create a trip only for an accepted transportation request. Require both participants to opt in, show who can see the location, and allow either participant to stop sharing. Limit live access to those participants and scope each update to the active trip. Test third-account access, early stop, revoked permissions, stale GPS, and network loss. |
 
+The [member-blocking design](member-blocking-design.md) defines how blocking
+prevents new contact, what happens to existing offers and conversations, and
+how members can still submit private safety reports.
+
 For ride evidence, keep start, stop, consent, and access events in an audit record. Set a short automatic deletion period for precise route points before enabling real collection. A reported trip could trigger an access-controlled hold with an expiry and a record of every access. Keep coordinates and share tokens out of application logs. The team still needs to choose who can review a reported ride, how long it can be held, and how participants will be told. Verify these decisions before testing with real people or real routes.
 
 Volunteer recognition currently appears in My Profile. The count comes from completed requests where the signed-in member was the accepted helper. The milestones are 1, 5, and 10 completed requests. Existing assistance records contribute automatically.
