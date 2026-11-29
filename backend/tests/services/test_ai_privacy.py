@@ -79,3 +79,7 @@ def test_profile_id_redaction():
     )
 
     assert result == "[PROFILE_ID] needs food assistance"
+
+
+def test_provider_safety_blocks_profile_id_only():
+    assert is_safe_for_provider("[PROFILE_ID]") is False
