@@ -18,6 +18,7 @@ from app.api.reports import router as report_router
 from app.api.requests import router as request_router
 from app.api.resource_guides import router as resource_guide_router
 from app.api.resources import router as resource_router
+from app.api.ai import router as ai_router
 
 app = FastAPI(title="CCVO Backend", version="0.1.0")
 app.include_router(profile_router)
@@ -31,6 +32,7 @@ app.include_router(notification_router)
 app.include_router(resource_router)
 app.include_router(resource_guide_router)
 app.include_router(report_router)
+app.include_router(ai_router)
 logger = logging.getLogger("app.http")
 
 
