@@ -18,10 +18,15 @@ def sanitize_text(text: str) -> str:
         text,
     )
 
+    text = re.sub(
+        r"-?\d+\.\d+\s*,\s*-?\d+\.\d+",
+        "[COORDINATES]",
+        text,
+    )
+
     # TODO:
     # [PERSON]
     # [PROFILE_ID]
-    # [COORDINATES]
     # [ADDRESS]
 
     return text

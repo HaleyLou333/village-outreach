@@ -60,3 +60,10 @@ def test_provider_safety_allows_time_sensitive_request():
             )
             is True
     )
+
+def test_coordinate_redaction():
+    result = sanitize_text(
+        "Need help near 35.6528, -97.4781"
+    )
+
+    assert result == "Need help near [COORDINATES]"
