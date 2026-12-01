@@ -5,6 +5,8 @@ import '../../../core/accessibility/reviewed_voice_input.dart';
 import '../../../core/localization/app_language.dart';
 import '../models/help_request.dart';
 import '../services/request_service.dart';
+import '../suggestions/ai_suggestions.dart';
+import '../suggestions/ai_suggestion_panel.dart';
 
 /// Temporary development areas until location selection is implemented.
 class RequestArea {
@@ -35,12 +37,14 @@ class RequestFormScreen extends StatefulWidget {
   final HelpRequest? existingRequest;
   final RequestRepository? requestRepository;
   final RequestArea? nearbyArea;
+  final AiSuggestionRepository? suggestionRepository;
 
   const RequestFormScreen({
     super.key,
     this.existingRequest,
     this.requestRepository,
     this.nearbyArea,
+    this.suggestionRepository,
   });
 
   @override
@@ -56,6 +60,9 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
   late final RequestRepository _repository;
   late final bool _ownsRepository;
 
+  late final AiSuggestionRepository? _suggestions;
+  final _categoryKey = GlobalKey<FormFieldState<String>>();
+  final _urgencyKey = GlobalKey<FormFieldState<String>>();
   String? _category;
   String _urgency = 'standard';
   RequestArea? _area;
@@ -75,6 +82,12 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
 
     _ownsRepository = widget.requestRepository == null;
     _repository = widget.requestRepository ?? RequestService();
+    final repository = _repository;
+    _suggestions =
+        widget.suggestionRepository ??
+        (repository is RequestService
+            ? ApiAiSuggestionRepository(repository)
+            : null);
 
     final existing = widget.existingRequest;
 
@@ -298,6 +311,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 // Updated for current Flutter versions.
+                key: _categoryKey,
                 initialValue: _category,
                 decoration: InputDecoration(
                   labelText: strings.categoryField,
@@ -359,9 +373,24 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
 
               const SizedBox(height: 12),
 
+              if (!_isEditing && _suggestions != null)
+                AiSuggestionPanel(
+                  repository: _suggestions,
+                  description: _descriptionController,
+                  enabled: !_saving,
+                  onCategory: (value) {
+                    setState(() => _category = value);
+                    _categoryKey.currentState?.didChange(value);
+                  },
+                  onUrgency: (value) {
+                    setState(() => _urgency = value);
+                    _urgencyKey.currentState?.didChange(value);
+                  },
+                ),
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 // Updated for current Flutter versions.
+                key: _urgencyKey,
                 initialValue: _urgency,
                 decoration: InputDecoration(
                   labelText: strings.urgencyField,
