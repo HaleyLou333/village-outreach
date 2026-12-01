@@ -16,6 +16,8 @@ import '../../messaging/services/message_service.dart';
 import '../models/help_request.dart';
 import '../services/request_service.dart';
 import 'request_form_screen.dart';
+import '../scheduling/assistance_schedule_panel.dart';
+import '../scheduling/assistance_schedule_repository.dart';
 import '../photos/request_photo_panel.dart';
 import '../photos/request_photo_repository.dart';
 
@@ -669,6 +671,15 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
               label: Text(strings.reportUser),
             ),
           ],
+
+          if (_applicationUserId != null && _repository is RequestService)
+            AssistanceSchedulePanel(
+              key: ValueKey('schedule-${request.id}-$_applicationUserId'),
+              repository: ApiAssistanceScheduleRepository(_repository),
+              requestId: request.id,
+              userId: _applicationUserId!,
+              active: request.isActive,
+            ),
 
           // Owner-only management controls.
           if (canManage) ...[
