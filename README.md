@@ -6,11 +6,12 @@ The app brings neighborhood requests and community resources into one place so p
 
 ## Project Status
 
-**Pre-alpha / in development.** The Android development build connects Flutter to FastAPI and Supabase for the core mutual-aid flow.
+
+**Alpha Complete / Preparing for Beta Development.** The Android development build connects Flutter to FastAPI and Supabase for the core mutual-aid workflow. Current development efforts are focused on expanding functionality, improving usability, and completing planned beta features.
 
 - **Flutter:** Sign-in, profiles, requests, offers, acceptance, and private conversations work against a configured API. Nearby uses a selected development area and refreshes after posting.
 - **Backend:** FastAPI validates Supabase sessions and stores profiles, requests, offers, and messages in PostgreSQL. See the [Sprint 3 API contract](docs/sprint-3-backend-contract.md).
-- **AI:** The local baseline classifier, synthetic fixtures, and provider research are available for evaluation. Live provider integration remains planned.
+- **AI:** AI recommendation and prioritization services have been implemented and tested in the backend. Current functionality focuses on supporting resource recommendations and prioritization logic while keeping human decision-making in control. Additional recommendation improvements and user-facing AI enhancements are planned for beta development.
 - **Deployment:** Run the API separately and apply the migrations to the development database before testing the full app.
 
 See [Alpha Features](#alpha-features), [Installation](#installation), and [Development Setup](#development-setup) for scope and setup.
@@ -68,7 +69,8 @@ Village Outreach uses a mobile-first architecture:
 ### **Backend**
 - FastAPI (Python)
 - Business logic, authentication checks, and data access
-- Planned AI integration endpoints
+- AI recommendation and prioritization services
+- Backend business logic and API endpoints
 - SQLAlchemy and psycopg for database access; Alembic for migrations
 - Pytest and Ruff for backend verification
 
@@ -85,8 +87,7 @@ Village Outreach uses a mobile-first architecture:
 - Google Maps (planned integration)
 
 ### **AI Provider**
-- Google Cloud Natural Language (planned; provider/model choice remains with Haley)
-- The current repository does not call a live AI provider
+Current AI functionality is implemented through backend recommendation and prioritization services. External AI provider integration remains under evaluation and may be expanded during beta development.
 
 Dependency versions are maintained in [backend requirements](backend/requirements.txt), [backend constraints](backend/constraints.txt), and [Flutter pubspec](frontend/pubspec.yaml).
 
@@ -108,18 +109,95 @@ The following describes the intended product, not a list of completed features:
 
 ## Alpha Features
 
-For the course's end-of-month alpha milestone, the target is a connected Android flow for creating and finding neighborhood help requests, with AI-assisted category suggestions. These are development targets; the current implementation limits are listed under [Project Status](#project-status).
+The alpha release focused on establishing the core mutual-aid workflow and validating the project's technical foundation.
 
-- Create an account and sign in through Supabase Auth.
-- View and update the signed-in user's display name.
-- Create a help request with a title, description, category, urgency, and selected location.
+### Frontend
+
+- Create an account and sign in using Supabase Authentication.
+- View and update user profile information.
+- Create help requests with a title, description, category, urgency level, and location.
 - Browse nearby active requests and view request details.
-- Edit, complete, or cancel a request as its owner.
-- **AI-assisted request classification:** Suggest a category from the request text after privacy screening. Evaluate classification against the synthetic fixtures, let the user confirm or change the category, and keep manual selection available when no reliable suggestion is available.
+- Edit, complete, or cancel requests as the request owner.
 
-Alpha includes integrating and evaluating the category-suggestion workflow. Google Cloud Natural Language is the proposed provider, subject to confirming that the selected model supports the project's categories. Existing fixtures and the data-flow document support this work but do not constitute a working classifier.
+### Backend
 
-The roadmap also includes notifications, combined filters, organizations, photos, and multilingual support. These remain additional targets after the core request flow and AI integration; they are not currently available features.
+- Store and manage application data through a FastAPI backend and PostgreSQL database.
+- Support secure communication between the Flutter frontend, FastAPI backend, and Supabase services.
+- Implement authentication validation and protected API routes.
+- Develop automated backend testing to validate application behavior.
+
+### AI
+
+- Implement AI-assisted recommendation and prioritization services within the backend architecture.
+- Develop and validate recommendation logic through automated testing.
+- Implement priority hint functionality to help identify requests that may require quicker attention.
+- Maintain user control by ensuring AI-generated recommendations remain advisory and non-blocking.
+
+### Deferred Features
+
+Several planned features were deferred beyond the alpha milestone, including:
+
+- Live AI provider integration
+- Resource recommendations
+- Reporting and moderation tools
+- Push notifications
+- Advanced filtering
+- Organization support
+- Photo uploads
+- Multilingual support
+- Interactive resource maps
+
+These features remain candidates for beta development.
+
+---
+
+## Project Changes
+
+Several aspects of the project evolved during alpha development as the team gained a better understanding of technical requirements, project scope, and available development time.
+
+One significant change involved the AI component. The original plan focused on AI-powered request classification using an external provider. During development, the team shifted toward building foundational AI recommendation and prioritization services within the backend. This approach established a flexible AI architecture while reducing complexity during the alpha phase.
+
+The project scope was also adjusted to prioritize core mutual-aid functionality. Features such as notifications, organization support, photo uploads, multilingual support, reporting tools, and advanced resource discovery were deferred to future milestones so the team could focus on completing the primary user workflow.
+
+Additional improvements were made to the backend architecture, authentication flow, testing strategy, and documentation. These changes created a stronger foundation for beta development while maintaining a realistic and achievable development schedule.
+
+---
+
+## Beta Features
+
+The beta phase will focus on expanding core functionality, improving user experience, and building upon the foundation established during alpha development.
+
+### Frontend
+
+- Improve overall user experience and navigation.
+- Implement interactive resource map functionality.
+- Add advanced filtering and search capabilities.
+- Improve accessibility and usability across the application.
+- Continue polishing the Android user interface.
+
+### Backend
+
+- Complete additional API endpoints for resources, reporting, and messaging.
+- Improve data validation and error handling.
+- Expand automated testing coverage.
+- Enhance application performance and scalability.
+- Continue refining security and data protection practices.
+
+### AI
+
+- Expand recommendation capabilities for community resources.
+- Improve recommendation and prioritization logic.
+- Increase AI testing and evaluation coverage.
+- Explore future integration with external AI providers.
+- Improve transparency and explainability of AI-generated recommendations.
+
+### Additional Features
+
+- Notification support.
+- Organization and community partner support.
+- Reporting and moderation tools.
+- Resource guides and community information.
+- Multilingual support evaluation.
 
 ---
 
@@ -387,11 +465,21 @@ The repo separates:
 
 ## AI Model Integration
 
-- Proposed provider: Google Cloud Natural Language; final provider/model selection belongs to Haley.
-- Alpha goal: category prediction from privacy-screened request text, evaluated against the synthetic category fixtures.
-- Later exploration: sentiment cues and lightweight resource recommendations, subject to privacy and fairness review.
-- Privacy screening and a live classifier are not implemented yet. No live provider call is present in the current code.
-- Suggestions are intended to be optional for users, editable, and non-blocking. Manual category selection remains available if AI cannot provide a suggestion.
+Current AI functionality is implemented through backend recommendation and prioritization services. These services provide guidance and recommendations to users while maintaining human control over final decisions.
+
+The current alpha implementation focuses on:
+- Resource recommendation support
+- Priority hint generation
+- Backend service testing and validation
+- Extensible architecture for future AI enhancements
+
+Future beta development may include:
+- Enhanced recommendation accuracy
+- External AI service integration
+- Context-aware recommendation generation
+- Improved transparency and explainability of AI-assisted suggestions
+
+All AI-generated outputs are intended to assist users and remain editable and non-blocking.
 
 ---
 
@@ -406,15 +494,15 @@ The repo separates:
 ---
 
 ## Roadmap
-- **Alpha:** Connected sign-in/profile/request flow, nearby browsing, owner updates, and evaluated AI category suggestions with manual fallback. Additional targets: notifications, combined filters, organizations, photos, and multilingual support.
-- **Beta:** Broader AI/resource suggestions, accessibility improvements, reputation indicators, and resource guides.
+- **Alpha:** Completed core authentication, profile management, request creation and management, nearby request browsing, backend API integration, AI recommendation services, and priority hint functionality.
+- **Beta:** Expanded resource recommendations, improved prioritization logic, accessibility improvements, interactive maps integration, reporting features, resource guides, and additional user experience enhancements.
 - **Version 2.0:** Donations, background checks, municipal partnerships
 
 ## Known Issues
 
 - Nearby uses preset Phoenix-area search centers. Device location, interactive category/radius filters, and the maps experience remain planned.
 - Notifications and the Community, Help, and Events navigation destinations are placeholders. Use the refresh controls to see updates from another account.
-- Live AI classification, resource recommendations, and reporting remain planned.
+- Advanced AI recommendation capabilities, external AI integrations, and reporting features remain in development.
 - Retention/deletion policy, moderation procedures, release signing, and public distribution remain unfinished.
 
 ## License
