@@ -397,7 +397,11 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
               if (widget.nearbyArea != null && !_isEditing)
                 ListTile(
                   leading: const Icon(Icons.location_on_outlined),
-                  title: Text(strings.approximateCurrentLocation),
+                  title: Text(
+                    widget.nearbyArea!.name == 'Nearby'
+                        ? strings.approximateCurrentLocation
+                        : widget.nearbyArea!.name,
+                  ),
                 )
               else
                 DropdownButtonFormField<RequestArea>(

@@ -39,6 +39,7 @@ dependencies:
   uuid: ^4.6.0
   google_maps_flutter: ^2.19.0
   geolocator: ^14.1.2
+  geocoding: ^4.0.0
   url_launcher: ^6.3.3
   image_picker: ^1.2.4
   shared_preferences: ^2.5.6

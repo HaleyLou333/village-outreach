@@ -8,8 +8,17 @@ import 'package:village_outreach/core/localization/app_language.dart';
 import 'package:village_outreach/features/home/home_screen.dart';
 import 'package:village_outreach/features/requests/models/help_request.dart';
 import 'package:village_outreach/features/requests/screens/request_form_screen.dart';
+import 'package:village_outreach/features/home/zip_code_service.dart';
 import 'package:village_outreach/features/requests/services/request_service.dart';
 import 'package:village_outreach/features/resources/services/location_service.dart';
+
+class FakeZipRepository implements ZipCodeRepository {
+  @override
+  Future<RequestArea> lookup(String zip) async {
+    if (zip != '32801') throw StateError('Unknown ZIP');
+    return const RequestArea('Orlando, FL, 32801', 28.54221, -81.3774);
+  }
+}
 
 class FakeHomeLocation implements ResourceLocationRepository {
   const FakeHomeLocation(this.result);
@@ -166,15 +175,14 @@ HelpRequest makeRequest(
 Future<void> loadHomeScreen(
   WidgetTester tester,
   FakeRequestRepository repository, {
-  ResourceLocationRepository location = const FakeHomeLocation(
-    ResourceLocationResult(status: ResourceLocationStatus.permissionDenied),
-  ),
+  ResourceLocationRepository location = availableHomeLocation,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       home: HomeScreen(
         requestRepository: repository,
         locationRepository: location,
+        zipRepository: FakeZipRepository(),
       ),
     ),
   );
@@ -331,49 +339,41 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Manual browse uses the selected area and follows a request posted in another area',
-    (tester) async {
-      tester.view.physicalSize = const Size(414, 1000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      final repository = FakeRequestRepository();
-      await loadHomeScreen(tester, repository);
-      expect(repository.searchedLongitudes.single, -97.5164);
-
-      await tester.tap(find.byType(DropdownButton<RequestArea>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Downtown Tempe').last);
-      await tester.pumpAndSettle();
-      expect(repository.searchedLongitudes.last, -111.9400);
-
-      await fillRequestForm(tester, 'Mesa grocery pickup');
-      await tester.tap(find.text('Area'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Downtown Mesa').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Submit Request'));
-      await tester.pumpAndSettle();
-      expect(repository.searchedLongitudes.last, -111.8315);
-
-      await tester.scrollUntilVisible(
-        find.text('Mesa grocery pickup'),
-        150,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Mesa grocery pickup'), findsOneWidget);
-
-      repository.requests.clear();
-      await tapRefresh(tester);
-      expect(repository.searchedLongitudes.last, -111.8315);
-      expect(
-        find.text('Mesa grocery pickup', skipOffstage: false),
-        findsNothing,
-      );
-    },
-  );
+  testWidgets('Denied GPS requires ZIP and ZIP search preserves location', (
+    tester,
+  ) async {
+    final repository = FakeRequestRepository();
+    await loadHomeScreen(
+      tester,
+      repository,
+      location: const FakeHomeLocation(
+        ResourceLocationResult(status: ResourceLocationStatus.permissionDenied),
+      ),
+    );
+    expect(repository.searchCalls, isEmpty);
+    final field = find.byKey(const Key('home-zip'));
+    final search = find.byKey(const Key('home-zip-search'));
+    await tester.ensureVisible(field);
+    await tester.enterText(field, '123');
+    await tester.ensureVisible(search);
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a five-digit ZIP code.'), findsOneWidget);
+    await tester.enterText(field, '32801');
+    await tester.ensureVisible(search);
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    expect(repository.searchedLongitudes.single, -81.3774);
+    await tapRefresh(tester);
+    expect(repository.searchedLongitudes.last, -81.3774);
+    await tester.ensureVisible(field);
+    await tester.enterText(field, '00000');
+    await tester.ensureVisible(search);
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    expect(find.text('Unable to find ZIP code. Try again.'), findsOneWidget);
+    expect(repository.searchedLongitudes.last, -81.3774);
+  });
 
   testWidgets('Home location, Help, and Events controls use Spanish', (
     tester,
@@ -402,11 +402,22 @@ void main() {
 
     expect(find.text('Usar mi ubicación actual'), findsOneWidget);
     expect(
-      find.textContaining('Se muestran resultados de Oklahoma City Metro'),
-      findsOneWidget,
+      find.textContaining(
+        'Usa tu ubicación actual o ingresa un código postal.',
+      ),
+      findsWidgets,
     );
-    final searchAreaLabel = find.text('Buscar zona');
-    await tester.scrollUntilVisible(searchAreaLabel, 100);
+    final searchAreaLabel = find.text('Código postal');
+    await tester.scrollUntilVisible(
+      searchAreaLabel,
+      100,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(searchAreaLabel, findsOneWidget);
 
     await tester.tap(find.text('Eventos'));
@@ -455,15 +466,21 @@ void main() {
     final repository = FakeRequestRepository();
     await loadHomeScreen(tester, repository);
 
-    expect(repository.searchCalls.single.latitude, 35.4676);
-    expect(repository.searchCalls.single.longitude, -97.5164);
-    expect(
-      find.textContaining('Oklahoma City Metro as a fallback'),
-      findsOneWidget,
-    );
+    expect(repository.searchCalls.single.latitude, 35.471);
+    expect(repository.searchCalls.single.longitude, -97.521);
+    expect(find.text('Current location'), findsOneWidget);
 
     final emptyState = find.textContaining('No active requests found nearby');
-    await tester.scrollUntilVisible(emptyState, 160);
+    await tester.scrollUntilVisible(
+      emptyState,
+      160,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(emptyState, findsOneWidget);
   });
 
@@ -471,7 +488,16 @@ void main() {
     await loadHomeScreen(tester, FakeRequestRepository());
 
     final allCategories = find.text('All categories');
-    await tester.scrollUntilVisible(allCategories, 150);
+    await tester.scrollUntilVisible(
+      allCategories,
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(allCategories, findsOneWidget);
 
     await tester.scrollUntilVisible(
