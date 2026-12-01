@@ -10,7 +10,7 @@ The app brings neighborhood requests and community resources into one place so p
 **Alpha Complete / Preparing for Beta Development.** The Android development build connects Flutter to FastAPI and Supabase for the core mutual-aid workflow. Current development efforts are focused on expanding functionality, improving usability, and completing planned beta features.
 
 - **Flutter:** Sign-in, profiles, requests, offers, acceptance, and private conversations work against a configured API. Nearby uses a selected development area and refreshes after posting.
-- **Backend:** FastAPI validates Supabase sessions and stores profiles, requests, offers, and messages in PostgreSQL. See the [Sprint 3 API contract](docs/sprint-3-backend-contract.md).
+- **Backend:** FastAPI validates Supabase access tokens and runs the core mutual-aid flow against PostgreSQL. The shared branch also includes resource discovery, private report submission, notifications, assistance scheduling, and mutual ratings APIs. See the [backend quickstart](backend/QUICKSTART.md).
 - **AI:** AI recommendation and prioritization services have been implemented and tested in the backend. Current functionality focuses on supporting resource recommendations and prioritization logic while keeping human decision-making in control. Additional recommendation improvements and user-facing AI enhancements are planned for beta development.
 - **Deployment:** Run the API separately and apply the migrations to the development database before testing the full app.
 
@@ -121,10 +121,9 @@ The alpha release focused on establishing the core mutual-aid workflow and valid
 
 ### Backend
 
-- Store and manage application data through a FastAPI backend and PostgreSQL database.
-- Support secure communication between the Flutter frontend, FastAPI backend, and Supabase services.
-- Implement authentication validation and protected API routes.
-- Develop automated backend testing to validate application behavior.
+- Validate Supabase access tokens and enforce ownership and participant permissions on protected routes.
+- Store member profiles, help requests, offers, and private messages in PostgreSQL. Support nearby request browsing, request updates, and offer acceptance through FastAPI.
+- Add automated checks for authentication, request ownership, and access to private conversations. See the [Sprint 3 API contract](docs/sprint-3-backend-contract.md).
 
 ### AI
 
@@ -177,11 +176,10 @@ The beta phase will focus on expanding core functionality, improving user experi
 
 ### Backend
 
-- Complete additional API endpoints for resources, reporting, and messaging.
-- Improve data validation and error handling.
-- Expand automated testing coverage.
-- Enhance application performance and scalability.
-- Continue refining security and data protection practices.
+- Verify the existing resource, reporting, notification, and messaging APIs on the shared Android build. Test that an unrelated account cannot access private conversations or notification records and that report submission returns only a receipt.
+- Validate the merged assistance-window and mutual-rating APIs with the Android client. Cover role checks, duplicate submissions, and rating visibility after both participants submit.
+- Reconcile request-photo work with Jira. [CCVO-79](https://village-outreach.atlassian.net/browse/CCVO-79) is marked Done, and the shared API still needs request-attachment routes for the Flutter photo panel.
+- Keep member blocking in design follow-up. The backend work for this sprint documents the behavior and acceptance cases. See the [member-blocking design](docs/member-blocking-design.md).
 
 ### AI
 
@@ -238,17 +236,14 @@ Primary screens include:
 
 API groups implemented on `dev`:
 
-- **Health** - backend status
-- **Users** - profile read/update
-- **Requests** - create/list/read/update
+- **Health, users, and requests** — check service health, read and update profiles, and create, browse, update, or close requests.
+- **Offers and messages** — submit and accept offers and exchange messages within the accepted request.
+- **Resources and resource guides** — browse active resources and published guides.
+- **Reports and notifications** — submit a private safety report and read or update notifications belonging to the signed-in recipient.
+- **Assistance windows and ratings** — propose and confirm a time with the accepted helper, then exchange ratings after completion.
+- **AI suggestions** — authenticated route for suggestion requests. See [AI Model Integration](#ai-model-integration) for AI scope.
 
-Planned API groups:
-
-- **Offers** - create/review
-- **Messages** - send/load conversations
-- **Resources** - list/filter
-- **Reports** - create safety reports
-- **AI** - category/resource suggestions
+See the [backend quickstart](backend/QUICKSTART.md), [Sprint 4 API contract](docs/sprint-4-backend-contract.md), and [Sprint 6 API contract](docs/sprint-6-backend-contract.md).
 
 ---
 
