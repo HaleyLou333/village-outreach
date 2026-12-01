@@ -16,6 +16,8 @@ import '../../messaging/services/message_service.dart';
 import '../models/help_request.dart';
 import '../services/request_service.dart';
 import 'request_form_screen.dart';
+import '../ratings/request_rating_panel.dart';
+import '../ratings/request_rating_repository.dart';
 import '../scheduling/assistance_schedule_panel.dart';
 import '../scheduling/assistance_schedule_repository.dart';
 import '../photos/request_photo_panel.dart';
@@ -679,6 +681,16 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
               requestId: request.id,
               userId: _applicationUserId!,
               active: request.isActive,
+            ),
+
+          if (request.status == 'completed' &&
+              _applicationUserId != null &&
+              _repository is RequestService)
+            RequestRatingPanel(
+              key: ValueKey('rating-${request.id}-$_applicationUserId'),
+              requestId: request.id,
+              repository: ApiRequestRatingRepository(_repository),
+              completed: true,
             ),
 
           // Owner-only management controls.
