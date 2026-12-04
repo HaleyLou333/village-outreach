@@ -4,10 +4,19 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../core/localization/app_language.dart';
+import 'participation_indicator.dart';
 import '../requests/services/request_service.dart';
 
 class MemberCard {
-  const MemberCard(this.name, this.completed, this.badges, this.photo);
+  const MemberCard(
+    this.name,
+    this.completed,
+    this.badges,
+    this.photo, {
+    this.loadParticipation,
+  });
+
+  final Future<int> Function()? loadParticipation;
 
   final String name;
   final int completed;
@@ -30,6 +39,13 @@ class MemberCard {
       data['completed_help_count'] as int,
       (data['badges'] as List<dynamic>).cast<String>(),
       photo == null ? null : base64Decode(photo),
+      loadParticipation: () async => parseParticipation(
+        await api.requestJson(
+          'GET',
+          '/users/${Uri.encodeComponent(memberId)}/participation',
+          operation: 'view participation',
+        ),
+      ),
     );
   }
 }
@@ -146,6 +162,8 @@ Future<void> showMemberCard(BuildContext context, Future<MemberCard> member) {
                   strings.volunteerCompleted(card.completed),
                   textAlign: TextAlign.center,
                 ),
+                if (card.loadParticipation != null)
+                  ParticipationIndicator(load: card.loadParticipation!),
                 if (card.badges.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Wrap(

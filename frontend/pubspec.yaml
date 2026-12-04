@@ -39,12 +39,14 @@ dependencies:
   uuid: ^4.6.0
   google_maps_flutter: ^2.19.0
   geolocator: ^14.1.2
+  geocoding: ^4.0.0
   url_launcher: ^6.3.3
   image_picker: ^1.2.4
   shared_preferences: ^2.5.6
   flutter_localizations:
     sdk: flutter
   speech_to_text: ^7.5.0
+  timezone: 0.10.1
 
 dev_dependencies:
   flutter_test:

@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/localization/app_language.dart';
 import 'profile_service.dart';
+import 'participation_indicator.dart';
 import 'user_profile.dart';
 import 'volunteer_progress_card.dart';
 
@@ -539,6 +540,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         leading: const Icon(Icons.info_outline),
                         title: Text(strings.accountStatus),
                         subtitle: Text(profile.status),
+                      ),
+                      ParticipationIndicator(
+                        key: ValueKey('participation-${profile.id}'),
+                        load: () => _service.getParticipation(profile.id),
                       ),
                       FutureBuilder<VolunteerProgress?>(
                         future: _volunteerProgress,
