@@ -47,7 +47,7 @@ and receive `{"submitted_score": 5, "received_score": 4}`.
   or decline the pending window. A successful response returns 200. Repeating
   the same successful action while the request is active returns the same
   result. A stale proposal, a window that already started when confirming, a
-  new proposal after confirmation, or a write after closure returns 409.
+  new initial proposal after confirmation, or a write after closure returns 409.
   The authorized participants retain read access to history after closure.
 
 For example, if the proposed date is in the future, send:
@@ -62,3 +62,28 @@ For example, if the proposed date is in the future, send:
 The server returns `starts_at` as `2026-12-04T21:00:00Z` and `ends_at` as
 `2026-12-04T22:00:00Z`, along with the window, request, and proposer IDs,
 creation time, and status. The `confirmer_id` stays null until confirmation.
+
+### Rescheduling a confirmed window (CCVO-109)
+
+After applying the Sprint 7 migrations, either participant can send
+`POST /requests/{request_id}/assistance-windows/{confirmed_window_id}/reschedule`
+with the same timestamp body and a fresh `Idempotency-Key`. The response is
+201 for a new proposal and 200 for an exact retry. A stale confirmed-window
+ID or a key reused with a different window or timestamps returns 409.
+
+The replacement is `pending` and identifies the original in
+`replaces_window_id`. The original stays `confirmed` until the other
+participant confirms the replacement through its existing confirm route.
+Confirming marks the original `superseded` and the replacement `confirmed`
+in one transaction. Declining leaves the original confirmed. A new proposal
+for that same confirmed window supersedes any earlier pending replacement.
+Retrying an earlier successful confirmation on an active request returns
+that window's current status, even after a later replacement was confirmed.
+
+The other participant receives one private
+`assistance_reschedule_proposed` inbox event for each new proposal. The
+Flutter inbox opts in with
+`GET /notifications?include_coordination_events=true`. Selecting the event
+opens the request, where the scheduling panel shows the confirmed window
+and pending replacement together until the recipient responds. Clients
+that omit the query parameter receive the original inbox event types.

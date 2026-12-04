@@ -18,8 +18,9 @@ class AssistanceWindow(Base):
             "status IN ('pending', 'confirmed', 'declined', 'superseded')", name="status_values"
         ),
         CheckConstraint(
-            "(status = 'confirmed' AND confirmer_id IS NOT NULL AND confirmer_id <> proposer_id) "
-            "OR (status <> 'confirmed' AND confirmer_id IS NULL)",
+            "(confirmer_id IS NULL AND status <> 'confirmed') OR "
+            "(confirmer_id IS NOT NULL AND confirmer_id <> proposer_id "
+            "AND status IN ('confirmed', 'superseded'))",
             name="confirmation_actor",
         ),
         CheckConstraint("length(idempotency_key) BETWEEN 8 AND 128", name="idempotency_key_length"),
@@ -30,14 +31,21 @@ class AssistanceWindow(Base):
             name="uq_assistance_windows_request_proposer_key",
         ),
         Index(
-            "uq_assistance_windows_current_request",
+            "uq_assistance_windows_pending_request",
             "request_id",
             unique=True,
-            postgresql_where=text("status IN ('pending', 'confirmed')"),
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index(
+            "uq_assistance_windows_confirmed_request",
+            "request_id",
+            unique=True,
+            postgresql_where=text("status = 'confirmed'"),
         ),
         Index("ix_assistance_windows_request_created", "request_id", "created_at", "id"),
         Index("ix_assistance_windows_proposer_id", "proposer_id"),
         Index("ix_assistance_windows_confirmer_id", "confirmer_id"),
+        Index("ix_assistance_windows_replaces_window_id", "replaces_window_id"),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -51,6 +59,9 @@ class AssistanceWindow(Base):
     )
     confirmer_id: Mapped[UUID | None] = mapped_column(
         Uuid, ForeignKey("app_private.users.id", ondelete="RESTRICT")
+    )
+    replaces_window_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("app_private.assistance_windows.id", ondelete="RESTRICT")
     )
     starts_at: Mapped[datetime] = mapped_column(UTCDateTime())
     ends_at: Mapped[datetime] = mapped_column(UTCDateTime())

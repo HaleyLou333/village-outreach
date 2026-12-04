@@ -9,15 +9,27 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.database.base import Base
 from app.database.types import UTCDateTime
 
+COORDINATION_EVENT_TYPES = ("assistance_reschedule_proposed", "rating_reminder")
+RATING_REMINDER_FILTER = "type = 'rating_reminder'"
+
 
 class Notification(Base):
     __tablename__ = "notifications"
     __table_args__ = (
         CheckConstraint(
-            "type IN ('offer_received', 'offer_accepted', 'message_received')", name="type_values"
+            "type IN ('offer_received', 'offer_accepted', 'message_received', "
+            "'assistance_reschedule_proposed', 'rating_reminder')",
+            name="type_values",
         ),
         Index("ix_notifications_recipient_id", "recipient_id"),
         Index("ix_notifications_request_id", "request_id"),
+        Index(
+            "uq_notifications_rating_reminder_recipient_request",
+            "recipient_id",
+            "request_id",
+            unique=True,
+            postgresql_where=text(RATING_REMINDER_FILTER),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(

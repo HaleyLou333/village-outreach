@@ -9,7 +9,7 @@ from app.database.base import Base
 from app.models import User
 
 
-def test_user_identity_contract_matches_the_sdd():
+def test_user_profile_includes_identity_and_notification_preferences():
     table = User.__table__
     assert table.schema == "app_private"
     assert table.fullname in Base.metadata.tables
@@ -20,6 +20,7 @@ def test_user_identity_contract_matches_the_sdd():
         "display_name",
         "role",
         "status",
+        "notifications_enabled",
         "created_at",
         "updated_at",
     }
@@ -47,6 +48,7 @@ def test_user_save_reload_and_utc_timestamps(db_session):
     assert loaded.email == "neighbor@example.com"
     assert loaded.role == "neighbor"
     assert loaded.status == "active"
+    assert loaded.notifications_enabled is True
     assert loaded.created_at.utcoffset().total_seconds() == 0
     assert loaded.updated_at.utcoffset().total_seconds() == 0
 

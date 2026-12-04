@@ -219,3 +219,81 @@ def test_started_proposal_cannot_be_confirmed(participants, db_session):
     db_session.commit()
     assert client.post(f"{path}/{window_id}/confirm", headers=helper).status_code == 409
     assert client.get(path, headers=owner).json()[0]["status"] == "pending"
+
+
+@pytest.mark.database
+def test_either_participant_can_propose_decline_and_confirm_a_replacement(participants):
+    client, owner, helper, outsider, users, request_id = participants
+    path = window_path(request_id)
+    original = client.post(path, headers=owner, json=future_window()).json()
+    original_path = f"{path}/{original['id']}"
+    assert client.post(f"{original_path}/confirm", headers=helper).status_code == 200
+    starts_at = datetime.fromisoformat(original["starts_at"]) + timedelta(hours=2)
+    replacement = {
+        "starts_at": starts_at.isoformat(),
+        "ends_at": (starts_at + timedelta(hours=1)).isoformat(),
+    }
+
+    proposed = client.post(f"{original_path}/reschedule", headers=helper, json=replacement)
+    assert proposed.status_code == 201
+    pending = proposed.json()
+    pending_path = f"{path}/{pending['id']}"
+    assert pending["replaces_window_id"] == original["id"]
+    assert pending["status"] == "pending"
+    original_confirmed = original | {"status": "confirmed", "confirmer_id": users[1]}
+    for member in (owner, helper):
+        assert client.get(path, headers=member).json() == [original_confirmed, pending]
+    retry = client.post(f"{original_path}/reschedule", headers=helper, json=replacement)
+    assert retry.status_code == 200
+    assert retry.json()["id"] == pending["id"]
+    assert (
+        client.post(f"{original_path}/reschedule", headers=outsider, json=replacement).status_code
+        == 403
+    )
+    assert client.post(f"{pending_path}/decline", headers=helper).status_code == 403
+    assert client.post(f"{pending_path}/decline", headers=owner).status_code == 200
+    assert [row["status"] for row in client.get(path, headers=owner).json()] == [
+        "confirmed",
+        "declined",
+    ]
+
+    next_owner_key = owner | {"Idempotency-Key": "replacement-owner-002"}
+    next_proposal = client.post(
+        f"{original_path}/reschedule", headers=next_owner_key, json=replacement
+    )
+    assert next_proposal.status_code == 201
+    next_id = next_proposal.json()["id"]
+    confirm_path = f"{path}/{next_id}/confirm"
+    assert client.post(confirm_path, headers=owner).status_code == 403
+    confirmed = client.post(confirm_path, headers=helper)
+    assert confirmed.status_code == 200
+    assert client.post(confirm_path, headers=helper).json() == confirmed.json()
+    schedule = client.get(path, headers=helper).json()
+    assert client.get(path, headers=owner).json() == schedule
+    assert [row["status"] for row in schedule] == ["superseded", "declined", "confirmed"]
+    assert schedule[0]["confirmer_id"] == users[1]
+    assert schedule[-1]["id"] == next_id
+    original_confirm_retry = client.post(f"{original_path}/confirm", headers=helper)
+    assert original_confirm_retry.status_code == 200
+    assert original_confirm_retry.json() == schedule[0]
+    assert client.get(path, headers=owner).json() == schedule
+    assert (
+        client.post(
+            f"{original_path}/reschedule",
+            headers=owner | {"Idempotency-Key": "replacement-stale-003"},
+            json=replacement,
+        ).status_code
+        == 409
+    )
+    completed_retry = client.post(
+        f"{original_path}/reschedule", headers=next_owner_key, json=replacement
+    )
+    assert completed_retry.status_code == 200
+    assert completed_retry.json() == confirmed.json()
+
+    for member, count in [(owner, 1), (helper, 1), (outsider, 0)]:
+        response = client.get("/notifications?include_coordination_events=true", headers=member)
+        assert response.status_code == 200
+        assert (
+            sum(row["type"] == "assistance_reschedule_proposed" for row in response.json()) == count
+        )

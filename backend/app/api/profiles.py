@@ -46,6 +46,12 @@ class ProfileError(BaseModel):
     detail: str
 
 
+class NotificationPreferences(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    notifications_enabled: bool = Field(strict=True)
+
+
 class ParticipationResponse(BaseModel):
     completed_assistance_count: int
     definition: str = (
@@ -106,6 +112,24 @@ DatabaseSession = Annotated[Session, Depends(get_session)]
 @router.get("/me", response_model=ProfileResponse)
 def read_profile(user: CurrentUser) -> User:
     return user
+
+
+@router.get("/me/notification-preferences", response_model=NotificationPreferences)
+def read_notification_preferences(user: CurrentUser) -> NotificationPreferences:
+    return NotificationPreferences.model_validate(user)
+
+
+@router.put("/me/notification-preferences", response_model=NotificationPreferences)
+def update_notification_preferences(
+    preferences: NotificationPreferences, user: CurrentUser, session: DatabaseSession
+) -> NotificationPreferences:
+    try:
+        profile = _locked_active_profile(session, user.id)
+        profile.notifications_enabled = preferences.notifications_enabled
+        session.commit()
+        return preferences
+    except SQLAlchemyError:
+        raise _profile_storage_failure(session) from None
 
 
 @router.get("/me/volunteer-progress", response_model=VolunteerProgress)
@@ -173,18 +197,25 @@ def update_profile(
     # Recheck under a row lock so deletion/status changes since authentication
     # cannot become a stale write or reactivate an account.
     try:
-        profile = session.get(User, user.id, with_for_update=True, populate_existing=True)
-        if profile is None:
-            raise HTTPException(status_code=404, detail="Profile not found.")
-        if profile.status != "active":
-            raise HTTPException(status_code=403, detail="Account is not active.")
+        profile = _locked_active_profile(session, user.id)
         profile.display_name = update.display_name
         session.flush()
         result = ProfileResponse.model_validate(profile)
         session.commit()
         return result
     except SQLAlchemyError:
-        session.rollback()
-        raise HTTPException(
-            status_code=503, detail="Profile storage is temporarily unavailable."
-        ) from None
+        raise _profile_storage_failure(session) from None
+
+
+def _locked_active_profile(session: Session, user_id: UUID) -> User:
+    profile = session.get(User, user_id, with_for_update=True, populate_existing=True)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Profile not found.")
+    if profile.status != "active":
+        raise HTTPException(status_code=403, detail="Account is not active.")
+    return profile
+
+
+def _profile_storage_failure(session: Session) -> HTTPException:
+    session.rollback()
+    return HTTPException(status_code=503, detail="Profile storage is temporarily unavailable.")

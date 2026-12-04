@@ -142,6 +142,37 @@ Future<void> pumpNotificationScreen(
 
 void main() {
   group('CCVO-74 Notification Inbox', () {
+    for (final event in {
+      'rating_reminder': 'Rate completed assistance',
+      'assistance_reschedule_proposed': 'New time proposed',
+    }.entries) {
+      testWidgets('opens the linked request for ${event.key}', (tester) async {
+        final repo = FakeNotificationRepository()
+          ..notifications = [
+            AppNotification.fromJson({
+              'id': notificationId,
+              'request_id': requestId,
+              'type': event.key,
+              'created_at': '2026-12-04T16:00:00Z',
+              'read_at': null,
+            }),
+          ];
+        String? opened;
+        await pumpNotificationScreen(
+          tester,
+          repo,
+          onOpenRequest: (_, id) async {
+            opened = id;
+          },
+        );
+
+        await tester.tap(find.text(event.value));
+        await tester.pumpAndSettle();
+
+        expect(opened, requestId);
+        expect(repo.readCalls, 1);
+      });
+    }
     testWidgets('displays an empty state', (tester) async {
       final repository = FakeNotificationRepository();
 

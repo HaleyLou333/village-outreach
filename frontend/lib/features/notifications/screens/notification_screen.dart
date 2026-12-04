@@ -373,6 +373,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
       case AppNotificationType.messageReceived:
         return Icons.chat_bubble_outline;
+      case AppNotificationType.assistanceRescheduleProposed:
+        return Icons.event_outlined;
+      case AppNotificationType.ratingReminder:
+        return Icons.star_border;
     }
   }
 
@@ -408,6 +412,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
         return strings.notificationOfferAccepted;
       case AppNotificationType.messageReceived:
         return strings.notificationMessageReceived;
+      case AppNotificationType.assistanceRescheduleProposed:
+        return strings.notificationReschedule;
+      case AppNotificationType.ratingReminder:
+        return strings.notificationRatingReminder;
     }
   }
 
@@ -422,6 +430,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
         return strings.notificationOfferAcceptedDetail;
       case AppNotificationType.messageReceived:
         return strings.notificationMessageReceivedDetail;
+      case AppNotificationType.assistanceRescheduleProposed:
+        return strings.notificationRescheduleDetail;
+      case AppNotificationType.ratingReminder:
+        return strings.notificationRatingReminderDetail;
     }
   }
 

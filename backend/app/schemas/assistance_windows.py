@@ -42,6 +42,7 @@ class AssistanceWindowResponse(BaseModel):
     request_id: UUID
     proposer_id: UUID
     confirmer_id: UUID | None
+    replaces_window_id: UUID | None = None
     starts_at: AwareDatetime
     ends_at: AwareDatetime
     status: Literal["pending", "confirmed", "declined", "superseded"]

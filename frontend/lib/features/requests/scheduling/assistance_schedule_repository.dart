@@ -12,6 +12,7 @@ abstract class AssistanceScheduleRepository {
     String requestId,
     AssistanceInterval interval, {
     required String idempotencyKey,
+    String? replacesWindowId,
   });
   Future<AssistanceWindow> confirm(String requestId, String windowId);
   Future<AssistanceWindow> decline(String requestId, String windowId);
@@ -49,14 +50,19 @@ class ApiAssistanceScheduleRepository implements AssistanceScheduleRepository {
     String requestId,
     AssistanceInterval interval, {
     required String idempotencyKey,
+    String? replacesWindowId,
   }) async {
     if (!RegExp(r'^[A-Za-z0-9._:-]{8,128}$').hasMatch(idempotencyKey)) {
       throw ArgumentError('Invalid idempotency key');
     }
+    final path = _path(requestId);
+    final replacementPath = replacesWindowId == null
+        ? path
+        : '$path/${Uri.encodeComponent(replacesWindowId)}/reschedule';
     return _decode(
       await service.requestJson(
         'POST',
-        _path(requestId),
+        replacementPath,
         operation: 'Propose assistance window',
         body: interval.toJson(),
         idempotencyKey: idempotencyKey,

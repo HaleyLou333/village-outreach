@@ -606,3 +606,41 @@ Use the tested HTTPS origin as Flutter's `API_BASE_URL`. Record the deployment
 ID, revision, and smoke-test results. Use Vercel's build and runtime logs to
 diagnose failures. To recover, redeploy the last verified compatible revision
 to the same environment and repeat the smoke checks.
+
+## Private rating reminder job (CCVO-111)
+
+After the request has been completed for 24 hours, each active, eligible
+participant who still owes a rating can receive one private inbox reminder.
+The reminder carries the request ID and a generic `rating_reminder` type.
+A suggested inbox label is “Rate completed assistance.” Its payload contains
+no rating, score, or status of the other participant's submission.
+
+- Use authenticated `GET /users/me/notification-preferences` to read the
+  signed-in member's preference and `PUT` with
+  `{"notifications_enabled": false}` to opt out. Existing profiles default
+  to enabled. The reminder job checks this setting when it creates an event.
+- The Flutter inbox uses
+  `GET /notifications?include_coordination_events=true` to include
+  `rating_reminder` and `assistance_reschedule_proposed` events. Rating
+  reminders open the completed request. Existing clients can keep their
+  current inbox request.
+
+Apply the matching migration before running the job. Run the one-shot
+command from `backend` using an environment with the backend dependencies
+and the target environment's runtime `DATABASE_URL` provisioned securely.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.jobs.rating_reminders
+```
+
+Configure an external scheduler to invoke the same command every 15 minutes.
+For example, on a worker host with the runtime environment provisioned for
+its cron process:
+
+```cron
+*/15 * * * * cd /srv/village-outreach/backend && .venv/bin/python -m app.jobs.rating_reminders
+```
+
+Each run handles up to 100 completed requests and prints the number of new
+reminders. Retries can run safely, and a failed run exits nonzero. Verify the
+job in the beta environment before enabling it against production data.

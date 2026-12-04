@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import get_current_user
 from app.database.session import get_session
 from app.models import Notification, User
+from app.models.notification import COORDINATION_EVENT_TYPES
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -24,7 +25,13 @@ class NotificationResponse(BaseModel):
 
     id: UUID
     request_id: UUID
-    type: Literal["offer_received", "offer_accepted", "message_received"]
+    type: Literal[
+        "offer_received",
+        "offer_accepted",
+        "message_received",
+        "assistance_reschedule_proposed",
+        "rating_reminder",
+    ]
     created_at: datetime
     read_at: datetime | None
 
@@ -39,12 +46,15 @@ def list_notifications(
     session: DatabaseSession,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    include_coordination_events: bool = False,
 ) -> list[NotificationResponse]:
-    """List unread events first, with newest events first within each group."""
+    """List unread events first. Opt in to rescheduling and rating reminder events."""
     try:
+        query = inbox(user.id)
+        if not include_coordination_events:
+            query = query.where(Notification.type.not_in(COORDINATION_EVENT_TYPES))
         rows = session.scalars(
-            inbox(user.id)
-            .order_by(
+            query.order_by(
                 Notification.read_at.is_not(None),
                 Notification.created_at.desc(),
                 Notification.id.desc(),
