@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'user_profile.dart';
+import 'participation_indicator.dart';
 
 class ProfileException implements Exception {
   final String message;
@@ -31,6 +32,17 @@ class ProfileService {
     this.requestTimeout = const Duration(seconds: 15),
   }) : _supabase = supabase ?? Supabase.instance.client,
        _http = httpClient ?? http.Client();
+
+  Future<int> getParticipation(String userId) async {
+    final response = await _sendAuthenticated(
+      'GET',
+      '/users/${Uri.encodeComponent(userId)}/participation',
+    );
+    if (response.statusCode != 200) {
+      throw ProfileException('Participation unavailable.', response.statusCode);
+    }
+    return parseParticipation(jsonDecode(response.body));
+  }
 
   Future<UserProfile> getProfile() async {
     final response = await _sendAuthenticated('GET', '/users/me');

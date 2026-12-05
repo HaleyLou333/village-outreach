@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'zip_code_service.dart';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/localization/app_language.dart';
@@ -16,11 +20,13 @@ import '../resources/services/location_service.dart';
 class HomeScreen extends StatefulWidget {
   final RequestRepository? requestRepository;
   final ResourceLocationRepository? locationRepository;
+  final ZipCodeRepository? zipRepository;
 
   const HomeScreen({
     super.key,
     this.requestRepository,
     this.locationRepository,
+    this.zipRepository,
   });
 
   @override
@@ -31,7 +37,10 @@ class _HomeScreenState extends State<HomeScreen> {
   static const int _pageSize = 20;
   final _nearbySection = GlobalKey();
 
-  RequestArea _searchArea = requestAreas.first;
+  RequestArea? _searchArea;
+  final _zipController = TextEditingController();
+  String? _zipError;
+  bool _zipSearching = false;
   String? _category;
   String? _urgency;
   double _radiusKm = 10;
@@ -42,15 +51,11 @@ class _HomeScreenState extends State<HomeScreen> {
   int _feedGeneration = 0;
 
   bool get _hasActiveFilters =>
-      (!_usingCurrentLocation && _searchArea != requestAreas.first) ||
-      _category != null ||
-      _urgency != null ||
-      _radiusKm != 10;
+      _category != null || _urgency != null || _radiusKm != 10;
 
   void _resetFilters() {
     if (!_hasActiveFilters) return;
     setState(() {
-      if (!_usingCurrentLocation) _searchArea = requestAreas.first;
       _category = null;
       _urgency = null;
       _radiusKm = 10;
@@ -76,12 +81,30 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadRequests();
   }
 
-  Future<void> _selectSearchArea(RequestArea area) async {
+  Future<void> _searchZip() async {
+    if (_locating || _zipSearching) return;
+    final zip = _zipController.text.trim();
+    if (!ZipCodeService.isValid(zip)) {
+      setState(() => _zipError = 'invalid');
+      return;
+    }
     setState(() {
-      _usingCurrentLocation = false;
-      _locationUnavailable = false;
+      _zipSearching = true;
+      _zipError = null;
     });
-    await _loadRequests(area: area);
+    try {
+      final area = await (widget.zipRepository ?? ZipCodeService()).lookup(zip);
+      if (!mounted) return;
+      setState(() {
+        _usingCurrentLocation = false;
+        _locationUnavailable = false;
+      });
+      await _loadRequests(area: area);
+    } catch (_) {
+      if (mounted) setState(() => _zipError = 'lookup');
+    } finally {
+      if (mounted) setState(() => _zipSearching = false);
+    }
   }
 
   late final RequestRepository _requestService;
@@ -107,10 +130,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _useCurrentLocation() async {
-    if (_locating) return;
+    if (_locating || _zipSearching) return;
     setState(() {
       _locating = true;
       _locationUnavailable = false;
+      _zipError = null;
     });
     final location = await (widget.locationRepository ?? LocationService())
         .getCurrentLocation();
@@ -139,6 +163,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadRequests({RequestArea? area}) async {
     final generation = ++_feedGeneration;
     final searchArea = area ?? _searchArea;
+    if (searchArea == null) {
+      setState(() {
+        _loading = false;
+        _hasMore = false;
+      });
+      return;
+    }
     setState(() {
       _searchArea = searchArea;
       _loading = true;
@@ -183,7 +214,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Loads additional nearby requests.
   Future<void> _loadMore() async {
-    if (_loading || _loadingMore || !_hasMore) return;
+    if (_searchArea == null || _loading || _loadingMore || !_hasMore) return;
     final generation = _feedGeneration;
 
     setState(() {
@@ -193,8 +224,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       final results = await _requestService.getNearbyRequests(
-        latitude: _searchArea.latitude,
-        longitude: _searchArea.longitude,
+        latitude: _searchArea!.latitude,
+        longitude: _searchArea!.longitude,
         radiusKm: _radiusKm,
         category: _category,
         urgency: _urgency,
@@ -227,17 +258,19 @@ class _HomeScreenState extends State<HomeScreen> {
   ///
   /// Refreshes the nearby feed after a successful submission.
   Future<void> _openCreateRequest() async {
+    if (_searchArea == null) {
+      _showNearbyRequests();
+      return;
+    }
     final created = await Navigator.of(context).push<HelpRequest>(
       MaterialPageRoute<HelpRequest>(
         builder: (_) => RequestFormScreen(
           requestRepository: _requestService,
-          nearbyArea: _usingCurrentLocation
-              ? RequestArea(
-                  'Nearby',
-                  (_searchArea.latitude * 100).round() / 100,
-                  (_searchArea.longitude * 100).round() / 100,
-                )
-              : null,
+          nearbyArea: RequestArea(
+            _usingCurrentLocation ? 'Nearby' : _searchArea!.name,
+            (_searchArea!.latitude * 100).round() / 100,
+            (_searchArea!.longitude * 100).round() / 100,
+          ),
         ),
       ),
     );
@@ -245,14 +278,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
 
     if (created != null) {
-      final createdArea = _usingCurrentLocation
-          ? null
-          : requestAreas.where((area) => area.name == created.area).firstOrNull;
-      if (createdArea != null) {
-        await _selectSearchArea(createdArea);
-      } else {
-        await _loadRequests();
-      }
+      await _loadRequests();
 
       if (!mounted) return;
 
@@ -345,6 +371,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _zipController.dispose();
     if (_ownsService) {
       (_requestService as RequestService).dispose();
     }
@@ -360,6 +387,13 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: EdgeInsets.all(32),
           child: CircularProgressIndicator(),
         ),
+      );
+    }
+
+    if (_searchArea == null) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(AppStrings.of(context).chooseLocation),
       );
     }
 
@@ -550,7 +584,9 @@ class _HomeScreenState extends State<HomeScreen> {
               Text(strings.liveCommunityRequests, style: textTheme.bodyMedium),
               const SizedBox(height: 12),
               OutlinedButton.icon(
-                onPressed: _locating ? null : _useCurrentLocation,
+                onPressed: _locating || _zipSearching
+                    ? null
+                    : _useCurrentLocation,
                 icon: const Icon(Icons.my_location),
                 label: Text(
                   _locating
@@ -560,38 +596,43 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               if (_locationUnavailable)
                 Text(
-                  _usingCurrentLocation
+                  _searchArea != null
                       ? strings.lastLocationFallback
-                      : strings.defaultLocationFallback(_searchArea.name),
+                      : strings.chooseLocation,
+                ),
+              if (_searchArea != null)
+                Text(
+                  _usingCurrentLocation
+                      ? strings.currentLocation
+                      : _searchArea!.name,
                 ),
               const SizedBox(height: 12),
-              InputDecorator(
+              TextField(
+                key: const Key('home-zip'),
+                controller: _zipController,
+                enabled: !_locating && !_zipSearching,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(5),
+                ],
                 decoration: InputDecoration(
-                  labelText: strings.searchArea,
+                  labelText: strings.zipLabel,
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  errorText: _zipError == null
+                      ? null
+                      : strings.zipError(_zipError!),
                 ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<RequestArea>(
-                    value: _searchArea,
-                    isExpanded: true,
-                    items: [
-                      if (_usingCurrentLocation)
-                        DropdownMenuItem(
-                          value: _searchArea,
-                          child: Text(strings.currentLocation),
-                        ),
-                      for (final area in requestAreas)
-                        DropdownMenuItem(value: area, child: Text(area.name)),
-                    ],
-                    onChanged: _locating
-                        ? null
-                        : (area) {
-                            if (area != null && area != _searchArea) {
-                              _selectSearchArea(area);
-                            }
-                          },
-                  ),
+                onSubmitted: (_) => _searchZip(),
+              ),
+              OutlinedButton.icon(
+                key: const Key('home-zip-search'),
+                onPressed: _locating || _zipSearching ? null : _searchZip,
+                icon: const Icon(Icons.search),
+                label: Text(
+                  _zipSearching
+                      ? strings.publicFindingLocation
+                      : strings.zipSearch,
                 ),
               ),
               const SizedBox(height: 16),
@@ -757,9 +798,16 @@ extension _HomeStrings on AppStrings {
       ? 'No se pudo obtener tu ubicación. Se muestran resultados cerca de tu última ubicación.'
       : 'Location unavailable. Showing results near your last location.';
 
-  String defaultLocationFallback(String area) => spanish
-      ? 'No se pudo obtener tu ubicación. Se muestran resultados de $area.'
-      : 'Location unavailable. Showing $area as a fallback.';
+  String get chooseLocation => spanish
+      ? 'Usa tu ubicación actual o ingresa un código postal.'
+      : 'Use your current location or enter a ZIP code.';
+  String get zipLabel => spanish ? 'Código postal' : 'ZIP code';
+  String get zipSearch => spanish ? 'Buscar código postal' : 'Search ZIP code';
+  String zipError(String error) => error == 'invalid'
+      ? (spanish ? 'Ingresa cinco dígitos.' : 'Enter a five-digit ZIP code.')
+      : (spanish
+            ? 'No se pudo encontrar el código postal.'
+            : 'Unable to find ZIP code. Try again.');
 
   String get browseNearbyRequests =>
       spanish ? 'Ver solicitudes cercanas' : 'Browse nearby requests';
