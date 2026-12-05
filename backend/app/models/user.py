@@ -17,6 +17,7 @@ class User(Base):
         CheckConstraint("length(trim(display_name)) BETWEEN 1 AND 100", name="display_name_length"),
         CheckConstraint("role IN ('neighbor', 'moderator', 'admin')", name="role_values"),
         CheckConstraint("status IN ('active', 'inactive', 'suspended')", name="status_values"),
+        CheckConstraint("locale IN ('en-US', 'es-US')", name="locale_values"),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -27,6 +28,17 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     role: Mapped[str] = mapped_column(Text, nullable=False, server_default="neighbor")
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
+    locale: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default="en-US",
+    )git
+
+    notifications_enabled: Mapped[bool] = mapped_column(
+    nullable=False,
+    server_default=text("true"),
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), nullable=False, server_default=func.now()
     )

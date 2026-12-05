@@ -23,6 +23,8 @@ class ProfileResponse(BaseModel):
     display_name: str
     role: str
     status: str
+    locale: str
+    notifications_enabled: bool
     created_at: datetime
     updated_at: datetime
 
