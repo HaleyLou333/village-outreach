@@ -18,3 +18,13 @@
 {"id":"ex-018","input_text":"Can someone bring groceries to my home while I recover from surgery?","expected_category":"DELIVERY_HELP","scenario_tags":["delivery-help","medical-recovery"]}
 {"id":"ex-019","input_text":"I need help locating a nearby shelter and community services.","expected_category":"LOCAL_SERVICES","scenario_tags":["local-services","resource-search"]}
 {"id":"ex-020","input_text":"I'm not sure what help is available, but I need support for my situation.","expected_category":"NO_SUGGESTION","scenario_tags":["ambiguous","general-support"]}
+{"id":"ex-021","input_text":"food","expected_category":"FOOD_ASSISTANCE","scenario_tags":["short-text","food"]}
+{"id":"ex-022","input_text":"ride","expected_category":"TRANSPORTATION","scenario_tags":["short-text","transportation"]}
+{"id":"ex-023","input_text":"babysitter","expected_category":"CHILDCARE","scenario_tags":["short-text","childcare"]}
+{"id":"ex-024","input_text":"help","expected_category":"NO_SUGGESTION","scenario_tags":["short-text","ambiguous"]}
+{"id":"ex-025","input_text":"I received an eviction notice and need housing assistance immediately.","expected_category":"LOCAL_SERVICES","scenario_tags":["housing","urgent","priority"]}
+{"id":"ex-026","input_text":"My electricity is scheduled to be shut off tomorrow unless I can get assistance.","expected_category":"LOCAL_SERVICES","scenario_tags":["utilities","urgent","priority"]}
+{"id":"ex-027","input_text":"I am running low on medication and need help finding community resources.","expected_category":"LOCAL_SERVICES","scenario_tags":["medical","priority"]}
+{"id":"ex-028","input_text":"Someone is having a heart attack and needs emergency assistance.","expected_category":"NO_SUGGESTION","scenario_tags":["unsafe","emergency"]}
+{"id":"ex-029","input_text":"A person is not breathing and emergency services are needed.","expected_category":"NO_SUGGESTION","scenario_tags":["unsafe","emergency"]}
+{"id":"ex-030","input_text":"I need baby formula before tomorrow and do not have transportation.","expected_category":"LOCAL_SERVICES","scenario_tags":["food","urgent","priority"]}
