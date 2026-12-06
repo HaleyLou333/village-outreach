@@ -44,7 +44,9 @@ def is_safe_for_provider(text: str) -> bool:
     meaningful information for AI processing.
     """
 
-    stripped = text.strip()
+    stripped = re.sub(r"\[(?:PERSON|EMAIL|PHONE|PROFILE_ID|COORDINATES|ADDRESS)\]", "", text).strip()
+    if not re.search(r"[^\W\d_]", stripped):
+        return False
 
     if stripped in {
         "",

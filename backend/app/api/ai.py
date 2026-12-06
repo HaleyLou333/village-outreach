@@ -1,42 +1,31 @@
-from fastapi import APIRouter
+"""Authenticated, advisory-only AI suggestions."""
 
-from app.api.requests import CurrentUser, DatabaseSession
-from app.schemas.ai import (
-    SuggestionRequest,
-    SuggestionResponse,
-)
-from app.services.ai_privacy import (
-    sanitize_text,
-    is_safe_for_provider,
-)
+import anyio
+from fastapi import APIRouter, Response
+
+from app.api.requests import CurrentUser
+from app.schemas.ai import SuggestionRequest, SuggestionResponse
+from app.services.ai import get_ai_suggestions
 from app.services.ai_fallback import fallback_response
+from app.services.ai_privacy import is_safe_for_provider, sanitize_text
+
+router = APIRouter(prefix="/ai", tags=["AI"])
+SUGGESTION_TIMEOUT_SECONDS = 5.0
 
 
-
-router = APIRouter(
-    prefix="/ai",
-    tags=["AI"],
-)
-
-
-@router.post(
-    "/suggestions",
-    response_model=SuggestionResponse,
-)
-def get_suggestions(
-        data: SuggestionRequest,
-        user: CurrentUser,
-        session: DatabaseSession,
-):
-    sanitized_text = sanitize_text(data.text)
-
-    # Future provider call will use sanitized_text
-
-    if not is_safe_for_provider(sanitized_text):
+@router.post("/suggestions", response_model=SuggestionResponse)
+async def get_suggestions(
+    data: SuggestionRequest, user: CurrentUser, response: Response
+) -> SuggestionResponse:
+    response.headers["Cache-Control"] = "no-store"
+    sanitized = sanitize_text(data.text)
+    if not is_safe_for_provider(sanitized):
         return fallback_response()
-
-    return SuggestionResponse(
-        category="PENDING",
-        recommendation_type="PENDING",
-        priority_hint="PENDING",
-    )
+    try:
+        with anyio.fail_after(SUGGESTION_TIMEOUT_SECONDS):
+            return await anyio.to_thread.run_sync(
+                get_ai_suggestions, sanitized, abandon_on_cancel=True
+            )
+    except Exception:
+        # Do not log exception messages or request text: either may contain PII.
+        return fallback_response()

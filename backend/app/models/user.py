@@ -32,7 +32,7 @@ class User(Base):
         Text,
         nullable=False,
         server_default="en-US",
-    )git
+    )
 
     notifications_enabled: Mapped[bool] = mapped_column(
     nullable=False,
