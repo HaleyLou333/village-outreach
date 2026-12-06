@@ -67,6 +67,7 @@ def test_respects_recipient_preference_at_send_time(completed_request, db_sessio
     opted_out = client.put(PREFERENCES, headers=helper, json={"notifications_enabled": False})
     assert opted_out.status_code == 200
     assert client.get(PREFERENCES, headers=helper).json() == {"notifications_enabled": False}
+    assert client.get("/users/me", headers=helper).json()["notifications_enabled"] is False
     assert client.get(PREFERENCES, headers=owner).json() == {"notifications_enabled": True}
     assert run_job(db_session) == 1
     assert reminders(client, helper) == []

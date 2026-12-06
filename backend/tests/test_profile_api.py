@@ -44,6 +44,8 @@ def test_read_own_profile_provisions_once_and_returns_public_contract(
         "display_name",
         "role",
         "status",
+        "locale",
+        "notifications_enabled",
         "created_at",
         "updated_at",
     }
@@ -52,6 +54,8 @@ def test_read_own_profile_provisions_once_and_returns_public_contract(
     assert body["display_name"] == "Neighbor"
     assert body["role"] == "neighbor"
     assert body["status"] == "active"
+    assert body["locale"] == "en-US"
+    assert body["notifications_enabled"] is True
     assert body["created_at"].endswith("Z")
     second = profile_client.get("/users/me", headers=headers)
     assert second.json() == body
