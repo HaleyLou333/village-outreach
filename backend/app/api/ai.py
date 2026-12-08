@@ -31,12 +31,34 @@ def get_suggestions(
     sanitized_text = sanitize_text(data.text)
 
     # Future provider call will use sanitized_text
-
     if not is_safe_for_provider(sanitized_text):
         return fallback_response()
 
+    text = sanitized_text.lower()
+
+    if any(word in text for word in ["food", "groceries", "hungry"]):
+        return SuggestionResponse(
+            category="FOOD_ASSISTANCE",
+            recommendation_type="RESOURCE_MATCH",
+            priority_hint="standard",
+        )
+
+    if any(word in text for word in ["ride", "car", "transportation", "bus"]):
+        return SuggestionResponse(
+            category="TRANSPORTATION",
+            recommendation_type="RESOURCE_MATCH",
+            priority_hint="standard",
+        )
+
+    if any(word in text for word in ["child", "babysit", "daycare"]):
+        return SuggestionResponse(
+            category="CHILDCARE",
+            recommendation_type="RESOURCE_MATCH",
+            priority_hint="standard",
+        )
+
     return SuggestionResponse(
-        category="PENDING",
-        recommendation_type="PENDING",
-        priority_hint="PENDING",
+        category="LOCAL_SERVICES",
+        recommendation_type="RESOURCE_MATCH",
+        priority_hint="standard",
     )
