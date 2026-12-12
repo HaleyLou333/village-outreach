@@ -644,3 +644,16 @@ its cron process:
 Each run handles up to 100 completed requests and prints the number of new
 reminders. Retries can run safely, and a failed run exits nonzero. Verify the
 job in the beta environment before enabling it against production data.
+
+
+### Nearby search distance units (CCVO-120)
+
+For miles, convert the selected radius before calling the API: `5 mi × 1.609344
+= 8.04672 km`. Send `radius_km=8.04672`. Convert the returned `distance_km` for
+display if needed, and keep label rounding out of the query radius. The API
+returns `distance_km` rounded to one decimal place.
+
+The regression uses center `(0, 0.0077)` and public points `(0, 0.04)`,
+`(0, 0.08)`, and `(0, -0.07)`. Both 5 mi and 8.04672 km return the first two
+points in that order. The second point displays as 8.0 km, but a query rounded
+to 8.0 km excludes it.
