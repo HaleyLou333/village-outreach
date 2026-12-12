@@ -36,6 +36,7 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
   bool _loading = true, _denied = false, _error = false, _busy = false;
   String? _proposalKey;
   AssistanceInterval? _retryInterval;
+  String? _retryReplacesWindowId;
   @override
   void initState() {
     super.initState();
@@ -92,6 +93,7 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
       if (proposal) {
         _retryInterval = null;
         _proposalKey = null;
+        _retryReplacesWindowId = null;
       }
     } catch (_) {
       if (mounted) {
@@ -117,19 +119,21 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
     }
   }
 
-  Future<void> _propose() async {
+  Future<void> _propose({String? replacesWindowId}) async {
     final interval = await showDialog<AssistanceInterval>(
       context: context,
-      builder: (_) => const _ProposalDialog(),
+      builder: (_) => _ProposalDialog(replacing: replacesWindowId != null),
     );
     if (!mounted || interval == null) {
       return;
     }
     if (_retryInterval?.startsAt != interval.startsAt ||
-        _retryInterval?.endsAt != interval.endsAt) {
+        _retryInterval?.endsAt != interval.endsAt ||
+        _retryReplacesWindowId != replacesWindowId) {
       _proposalKey = null;
     }
     _retryInterval = interval;
+    _retryReplacesWindowId = replacesWindowId;
     final random = Random.secure();
     _proposalKey ??= List.generate(
       24,
@@ -140,6 +144,7 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
         widget.requestId,
         interval,
         idempotencyKey: _proposalKey!,
+        replacesWindowId: replacesWindowId,
       ),
       proposal: true,
     );
@@ -147,9 +152,9 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
 
   @override
   Widget build(BuildContext context) {
-    final confirmed = _rows.any(
-      (r) => r.status == AssistanceWindowStatus.confirmed,
-    );
+    final confirmed = _rows
+        .where((row) => row.status == AssistanceWindowStatus.confirmed)
+        .firstOrNull;
     final pending = _rows.any(
       (r) => r.status == AssistanceWindowStatus.pending,
     );
@@ -199,11 +204,14 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
               for (final row in _rows) ...[
                 const Divider(),
                 Text(switch (row.status) {
-                  AssistanceWindowStatus.pending => _t(
-                    context,
-                    'Pending',
-                    'Pendiente',
-                  ),
+                  AssistanceWindowStatus.pending =>
+                    row.replacesWindowId == null
+                        ? _t(context, 'Pending', 'Pendiente')
+                        : _t(
+                            context,
+                            'Replacement pending',
+                            'Cambio pendiente',
+                          ),
                   AssistanceWindowStatus.confirmed => _t(
                     context,
                     'Confirmed',
@@ -255,11 +263,15 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
                   ),
                 ],
               ],
-              if (widget.active && !confirmed)
+              if (widget.active)
                 FilledButton(
-                  onPressed: _busy ? null : _propose,
+                  onPressed: _busy
+                      ? null
+                      : () => _propose(replacesWindowId: confirmed?.id),
                   child: Text(
-                    pending
+                    confirmed != null
+                        ? _t(context, 'Reschedule', 'Reprogramar')
+                        : pending
                         ? _t(
                             context,
                             'Propose different time',
@@ -281,7 +293,8 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
 }
 
 class _ProposalDialog extends StatefulWidget {
-  const _ProposalDialog();
+  const _ProposalDialog({required this.replacing});
+  final bool replacing;
   @override
   State<_ProposalDialog> createState() => _ProposalDialogState();
 }
@@ -379,11 +392,17 @@ class _ProposalDialogState extends State<_ProposalDialog> {
         );
     return AlertDialog(
       title: Text(
-        _t(
-          context,
-          'Propose assistance window',
-          'Proponer horario de asistencia',
-        ),
+        widget.replacing
+            ? _t(
+                context,
+                'Propose replacement time',
+                'Proponer un nuevo horario',
+              )
+            : _t(
+                context,
+                'Propose assistance window',
+                'Proponer horario de asistencia',
+              ),
       ),
       content: SingleChildScrollView(
         child: Column(

@@ -548,3 +548,36 @@ def test_public_rounding_and_sql_filter_match_at_and_near_half_ties(
     assert feed.status_code == 200
     assert len(feed.json()) == 1
     assert feed.json()[0]["distance_km"] == 0
+
+
+def test_equivalent_miles_and_kilometers_keep_nearby_results_in_order(
+    request_client, claims, signing_key
+):
+    auth = headers(claims, signing_key)
+    ids = {}
+    for label, longitude in [("outside", -0.07), ("inside", 0.08), ("closest", 0.04)]:
+        response = request_client.post(
+            "/requests",
+            headers=headers(claims, signing_key, f"distance-units-{label}"),
+            json=payload(title=label, latitude=0, longitude=longitude),
+        )
+        assert response.status_code == 201
+        ids[label] = response.json()["id"]
+
+    # Public locations are on a 0.01-degree grid. This center puts the inside
+    # record at about 8.039 km, displayed as 8.0 km but outside a radius of 8.0 km.
+    center = {"latitude": 0, "longitude": 0.0077}
+    for radius in ("8.04672", format(5 * 1.609344, ".12g")):
+        response = request_client.get(
+            "/requests", headers=auth, params={**center, "radius_km": radius}
+        )
+        assert response.status_code == 200
+        rows = response.json()
+        assert [row["id"] for row in rows] == [ids["closest"], ids["inside"]]
+        assert rows[1]["distance_km"] == 8.0
+
+    rounded_radius = request_client.get(
+        "/requests", headers=auth, params={**center, "radius_km": 8.0}
+    )
+    assert rounded_radius.status_code == 200
+    assert [row["id"] for row in rounded_radius.json()] == [ids["closest"]]

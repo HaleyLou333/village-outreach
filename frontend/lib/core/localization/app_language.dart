@@ -660,6 +660,16 @@ class AppStrings {
   String get notificationMessageReceivedDetail => spanish
       ? 'Tienes un mensaje nuevo sobre una solicitud.'
       : 'You have a new message about a request.';
+  String get notificationReschedule =>
+      spanish ? 'Se propuso un nuevo horario' : 'New time proposed';
+  String get notificationRescheduleDetail => spanish
+      ? 'Abre la solicitud para revisar el horario propuesto.'
+      : 'Open the request to review the proposed time.';
+  String get notificationRatingReminder =>
+      spanish ? 'Califica la ayuda completada' : 'Rate completed assistance';
+  String get notificationRatingReminderDetail => spanish
+      ? 'Abre la solicitud completada para dejar una calificación.'
+      : 'Open the completed request to leave a rating.';
   String get notificationJustNow => spanish ? 'Ahora mismo' : 'Just now';
   String notificationMinutesAgo(int count) =>
       spanish ? 'Hace $count min' : '${count}m ago';

@@ -52,6 +52,12 @@ class HelpRequest(Base):
         CheckConstraint("creation_hash ~ '^[0-9a-fA-F]{64}$'", name="creation_hash_format"),
         UniqueConstraint("requester_id", "idempotency_key"),
         Index("ix_help_requests_status_location", "status", "latitude", "longitude"),
+        Index(
+            "ix_help_requests_completed_updated",
+            "updated_at",
+            "id",
+            postgresql_where=text("status = 'completed'"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(

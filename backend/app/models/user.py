@@ -28,17 +28,8 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     role: Mapped[str] = mapped_column(Text, nullable=False, server_default="neighbor")
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
-    locale: Mapped[str] = mapped_column(
-        Text,
-        nullable=False,
-        server_default="en-US",
-    )
-
-    notifications_enabled: Mapped[bool] = mapped_column(
-    nullable=False,
-    server_default=text("true"),
-    )
-
+    locale: Mapped[str] = mapped_column(Text, nullable=False, server_default="en-US")
+    notifications_enabled: Mapped[bool] = mapped_column(nullable=False, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), nullable=False, server_default=func.now()
     )
