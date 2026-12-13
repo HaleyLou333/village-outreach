@@ -11,6 +11,7 @@ import '../features/auth/screens/sign_in_screen.dart';
 import '../features/auth/screens/reset_password_screen.dart';
 import '../features/auth/auth_service.dart';
 import '../features/home/home_screen.dart';
+import '../features/onboarding/onboarding_gate.dart';
 
 class VillageOutreachApp extends StatefulWidget {
   const VillageOutreachApp({super.key});
@@ -168,7 +169,11 @@ class _AuthGateState extends State<AuthGate> {
         onCompleted: _finishRecovery,
       );
     } else {
-      page = widget.homeBuilder?.call(context) ?? const HomeScreen();
+      page = OnboardingGate(
+        key: ValueKey(_session!.user.id),
+        userId: _session!.user.id,
+        homeBuilder: widget.homeBuilder ?? (_) => const HomeScreen(),
+      );
     }
     if (_linkError == null) return page;
     return Column(

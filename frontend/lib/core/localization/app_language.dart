@@ -1002,6 +1002,73 @@ class AppStrings {
   String get guideBrowseTooltip =>
       spanish ? 'Explorar guías de recursos' : 'Browse resource guides';
 
+  // CCVO-114: Onboarding walkthrough.
+  String get onboardingReplay =>
+      spanish ? 'Ver tutorial de la aplicación' : 'View App Tutorial';
+  String get onboardingReplayHint => spanish
+      ? 'Vuelve a explorar las funciones y recomendaciones de seguridad.'
+      : 'Revisit app features and safety guidance.';
+  String get onboardingTitle => spanish ? 'Introducción' : 'Getting started';
+  String get onboardingSkip => spanish ? 'Omitir' : 'Skip';
+  String get onboardingNext => spanish ? 'Siguiente' : 'Next';
+  String get onboardingBack => spanish ? 'Atrás' : 'Back';
+  String get onboardingStart => spanish ? 'Comenzar' : 'Get Started';
+  String onboardingProgress(int current, int total) =>
+      spanish ? 'Paso $current de $total' : 'Step $current of $total';
+  List<(String, String)> get onboardingPages => spanish
+      ? const [
+          (
+            'Bienvenido a Village Outreach',
+            'Vecinos ayudando a vecinos. Encuentra apoyo y fortalece tu comunidad.',
+          ),
+          (
+            'Solicita ayuda',
+            'Crea una solicitud, describe lo que necesitas y revisa los detalles antes de publicarla.',
+          ),
+          (
+            'Ayuda a tus vecinos',
+            'Explora solicitudes cercanas, usa los filtros y ofrece ayuda cuando puedas.',
+          ),
+          (
+            'Descubre recursos comunitarios',
+            'Explora organizaciones locales y guías de recursos para encontrar apoyo.',
+          ),
+          (
+            'Mantente en contacto',
+            'Consulta tus notificaciones, comunícate con otros usuarios, coordina horarios de ayuda y consulta los indicadores de participación comunitaria.',
+          ),
+          (
+            'Protege tu seguridad',
+            'Evita compartir información personal en solicitudes públicas. Acuerda encuentros seguros y reporta conductas preocupantes. Si es una emergencia, llama al 911. Village Outreach no sustituye a los servicios de emergencia.',
+          ),
+        ]
+      : const [
+          (
+            'Welcome to Village Outreach',
+            'Neighbors helping neighbors. Find support and help strengthen your community.',
+          ),
+          (
+            'Request Assistance',
+            'Create a request, describe what you need, and review the details before publishing.',
+          ),
+          (
+            'Help Your Neighbors',
+            'Browse nearby requests, use filters, and offer assistance when you are able.',
+          ),
+          (
+            'Discover Community Resources',
+            'Explore local organizations and resource guides to find support.',
+          ),
+          (
+            'Stay Connected',
+            'Check notifications, communicate with other users, coordinate assistance schedules, and view community participation indicators.',
+          ),
+          (
+            'Stay Safe',
+            'Avoid sharing personal information in public requests. Arrange safe meetings and report concerning behavior. If this is an emergency, call 911. Village Outreach is not a substitute for emergency services.',
+          ),
+        ];
+
   static AppStrings of(BuildContext context) => AppStrings(
     AppLanguageScope.maybeOf(context)?.locale.languageCode ?? 'en',
   );

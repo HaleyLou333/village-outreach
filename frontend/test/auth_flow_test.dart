@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:village_outreach/features/onboarding/onboarding_gate.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -98,6 +100,11 @@ class ReplayedAuthService extends FakeAuthService {
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({
+      OnboardingGate.preferenceKey(session().user.id): true,
+    });
+  });
   testWidgets('Signing out removes an open private route', (tester) async {
     final service = FakeAuthService()..current = session();
     final navigator = GlobalKey<NavigatorState>();
@@ -110,6 +117,7 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
     navigator.currentState!.push(
       MaterialPageRoute<void>(
         builder: (_) =>
@@ -291,6 +299,7 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
     navigator.currentState!.push(
       MaterialPageRoute<void>(
         builder: (_) => const Scaffold(
@@ -326,6 +335,7 @@ void main() {
             ),
           ),
         );
+        await tester.pumpAndSettle();
         navigator.currentState!.push(
           MaterialPageRoute<void>(
             builder: (_) =>
@@ -362,6 +372,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
       expect(find.text('Choose a new password'), findsOneWidget);
       expect(find.text('Signed-in home'), findsNothing);
       await tester.pumpWidget(const SizedBox());
@@ -381,6 +392,7 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
     service.emit(AuthChangeEvent.passwordRecovery, session());
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -502,6 +514,7 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
       service.emit(AuthChangeEvent.passwordRecovery, session());
       await tester.pumpAndSettle();
       expect(find.text('Choose a new password'), findsOneWidget);
@@ -540,6 +553,7 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
       service.events.addError(
         const AuthException(
           'private callback diagnostics',

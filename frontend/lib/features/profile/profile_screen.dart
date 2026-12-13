@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/localization/app_language.dart';
+import '../onboarding/onboarding_screen.dart';
 import 'profile_service.dart';
 import 'participation_indicator.dart';
 import 'user_profile.dart';
@@ -652,6 +653,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         if (code != null) {
                           AppLanguageScope.maybeOf(context)?.select(code);
                         }
+                      },
+                    ),
+                    const SizedBox(height: 24),
+                    const Divider(),
+                    const SizedBox(height: 16),
+
+                    ListTile(
+                      key: const Key('view-app-tutorial'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.school_outlined),
+                      title: Text(strings.onboardingReplay),
+                      subtitle: Text(strings.onboardingReplayHint),
+                      trailing: const Icon(Icons.chevron_right),
+                      enabled:
+                          !_saving &&
+                          !_signingOut &&
+                          !_updatingPhoto &&
+                          !_editing,
+                      onTap: () {
+                        Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (routeContext) => OnboardingScreen(
+                              allowRoutePop: true,
+                              onFinished: () =>
+                                  Navigator.of(routeContext).pop(),
+                            ),
+                          ),
+                        );
                       },
                     ),
                     const SizedBox(height: 24),
