@@ -219,7 +219,9 @@ void main() {
     expect(find.text('Pending'), findsOneWidget);
     expect(find.text('Confirm'), findsOneWidget);
   });
-  testWidgets('closed request keeps confirmed schedule read-only', (tester) async {
+  testWidgets('closed request keeps confirmed schedule read-only', (
+    tester,
+  ) async {
     await mountPanel(
       tester,
       FakeScheduleRepository([window(AssistanceWindowStatus.confirmed)]),
