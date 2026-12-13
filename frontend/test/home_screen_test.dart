@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:village_outreach/core/localization/app_language.dart';
+import 'package:village_outreach/core/preferences/distance_preference.dart';
+import 'package:village_outreach/features/requests/widgets/request_card.dart';
 import 'package:village_outreach/features/home/home_screen.dart';
 import 'package:village_outreach/features/requests/models/help_request.dart';
 import 'package:village_outreach/features/requests/screens/request_form_screen.dart';
@@ -533,6 +535,44 @@ void main() {
     expect(find.text('Description'), findsOneWidget);
 
     expect(find.text('Submit Request', skipOffstage: false), findsOneWidget);
+  });
+
+  testWidgets('CCVO-113 unit switch preserves radius and seeded request IDs', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final preference = DistancePreference();
+    final repository = FakeRequestRepository()
+      ..requests.addAll([makeRequest(1), makeRequest(2)]);
+    await tester.pumpWidget(
+      DistancePreferenceScope(
+        controller: preference,
+        child: MaterialApp(
+          home: HomeScreen(
+            requestRepository: repository,
+            locationRepository: availableHomeLocation,
+            zipRepository: FakeZipRepository(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await selectDistance(tester, 'Within 25 km');
+    final before = repository.searchCalls.last;
+    List<String> ids() => tester
+        .widgetList<RequestCard>(find.byType(RequestCard, skipOffstage: false))
+        .map((card) => card.request.id)
+        .toList();
+    final originalIds = ids();
+    expect(originalIds, isNotEmpty);
+    await preference.select(DistanceUnit.miles);
+    await tester.pumpAndSettle();
+    expect(find.text('Within 15.53 mi', skipOffstage: false), findsWidgets);
+    await tapRefresh(tester);
+    expect(repository.searchCalls.last.radiusKm, before.radiusKm);
+    expect(ids(), originalIds);
+    await tester.pumpWidget(const SizedBox());
+    preference.dispose();
   });
 
   group('CCVO-76 Combined Request Filters', () {

@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/localization/app_language.dart';
+import '../../core/preferences/distance_preference.dart';
 import '../onboarding/onboarding_screen.dart';
 import 'profile_service.dart';
 import 'participation_indicator.dart';
@@ -659,6 +660,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const Divider(),
                     const SizedBox(height: 16),
 
+                    if (DistancePreferenceScope.maybeOf(context) != null) ...[
+                      DropdownButtonFormField<DistanceUnit>(
+                        key: ValueKey(
+                          'distance-unit-${strings.distanceUnit.name}',
+                        ),
+                        initialValue: strings.distanceUnit,
+                        decoration: InputDecoration(
+                          labelText: strings.distanceUnits,
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: DistanceUnit.kilometers,
+                            child: Text(strings.kilometers),
+                          ),
+                          DropdownMenuItem(
+                            value: DistanceUnit.miles,
+                            child: Text(strings.miles),
+                          ),
+                        ],
+                        onChanged: (unit) {
+                          if (unit != null) {
+                            DistancePreferenceScope.maybeOf(context)
+                                ?.select(unit);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 24),
+                      const Divider(),
+                      const SizedBox(height: 16),
+                    ],
                     ListTile(
                       key: const Key('view-app-tutorial'),
                       contentPadding: EdgeInsets.zero,

@@ -548,9 +548,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     final isOwner = _isOwner(request);
     final canManage = _canManage(request);
 
-    final distanceLabel = widget.distanceKm == null
-        ? strings.distanceUnavailable
-        : strings.milesAway((widget.distanceKm! * 0.621371).toStringAsFixed(1));
+    final distanceLabel = strings.distanceAway(widget.distanceKm);
 
     return RefreshIndicator(
       onRefresh: () async {

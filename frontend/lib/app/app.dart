@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/preferences/distance_preference.dart';
 import '../core/localization/app_language.dart';
 import '../features/auth/screens/sign_in_screen.dart';
 import '../features/auth/screens/reset_password_screen.dart';
@@ -22,36 +23,42 @@ class VillageOutreachApp extends StatefulWidget {
 
 class _VillageOutreachAppState extends State<VillageOutreachApp> {
   final AppLanguageController _language = AppLanguageController();
+  final DistancePreference _distance = DistancePreference();
   @override
   void initState() {
     super.initState();
     _language.load();
+    _distance.load();
   }
 
   @override
   void dispose() {
     _language.dispose();
+    _distance.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AppLanguageScope(
-      controller: _language,
-      child: ListenableBuilder(
-        listenable: _language,
-        builder: (context, _) => MaterialApp(
-          locale: _language.locale,
-          supportedLocales: const [Locale('en'), Locale('es')],
-          localizationsDelegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          title: 'Village Outreach',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.lightTheme,
-          home: const AuthGate(),
+    return DistancePreferenceScope(
+      controller: _distance,
+      child: AppLanguageScope(
+        controller: _language,
+        child: ListenableBuilder(
+          listenable: _language,
+          builder: (context, _) => MaterialApp(
+            locale: _language.locale,
+            supportedLocales: const [Locale('en'), Locale('es')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            title: 'Village Outreach',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.lightTheme,
+            home: const AuthGate(),
+          ),
         ),
       ),
     );

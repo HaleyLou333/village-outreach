@@ -1,4 +1,7 @@
 import 'package:flutter/widgets.dart';
+
+import '../preferences/distance_preference.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// CCVO-82: Device-local language preference. Never transmits a preference to an API.
@@ -53,7 +56,20 @@ class AppLanguageScope extends InheritedNotifier<AppLanguageController> {
 
 /// Small, explicit string catalog for the initial localized surfaces.
 class AppStrings {
-  AppStrings(this.languageCode);
+  AppStrings(this.languageCode, {this.distanceUnit = DistanceUnit.kilometers});
+  final DistanceUnit distanceUnit;
+  String get distanceUnits =>
+      spanish ? 'Unidades de distancia' : 'Distance units';
+  String get kilometers => spanish ? 'Kilómetros (km)' : 'Kilometers (km)';
+  String get miles => spanish ? 'Millas (mi)' : 'Miles (mi)';
+  String distanceAway(double? km) {
+    if (km == null) return distanceUnavailable;
+    final label = formatDistance(km, distanceUnit);
+    return spanish ? 'A $label' : '$label away';
+  }
+
+  String radiusLabel(int km) =>
+      formatDistance(km.toDouble(), distanceUnit, radius: true);
   final String languageCode;
   bool get spanish => languageCode == 'es';
 
@@ -111,11 +127,11 @@ class AppStrings {
   String publicShowingArea(String area) =>
       spanish ? 'Mostrando recursos en $area' : 'Showing resources in $area';
   String publicShowingNearby(int radiusKm) => spanish
-      ? 'Mostrando recursos en un radio de $radiusKm km'
-      : 'Showing resources within $radiusKm km';
+      ? 'Mostrando recursos en un radio de ${radiusLabel(radiusKm)}'
+      : 'Showing resources within ${radiusLabel(radiusKm)}';
   String publicEmptyNearby(int radiusKm) => spanish
-      ? 'No se encontraron recursos en un radio de $radiusKm km de tu ubicación.'
-      : 'No resources found within $radiusKm km of your location.';
+      ? 'No se encontraron recursos en un radio de ${radiusLabel(radiusKm)} de tu ubicación.'
+      : 'No resources found within ${radiusLabel(radiusKm)} of your location.';
   String publicBrowseArea(String area) =>
       spanish ? 'Explorar $area' : 'Browse $area';
   String get publicMap => spanish ? 'Mapa' : 'Map';
@@ -292,8 +308,9 @@ class AppStrings {
   String get timeSensitive => spanish ? 'Urgente' : 'Time-sensitive';
   String get distanceFilter =>
       spanish ? 'Filtrar por distancia' : 'Distance filter';
-  String withinKm(int distance) =>
-      spanish ? 'A $distance km o menos' : 'Within $distance km';
+  String withinKm(int distance) => spanish
+      ? 'A ${radiusLabel(distance)} o menos'
+      : 'Within ${radiusLabel(distance)}';
   String get clearAll => spanish ? 'Borrar todo' : 'Clear All';
   String get clearAllFilters =>
       spanish ? 'Borrar todos los filtros' : 'Clear All Filters';
@@ -1071,5 +1088,8 @@ class AppStrings {
 
   static AppStrings of(BuildContext context) => AppStrings(
     AppLanguageScope.maybeOf(context)?.locale.languageCode ?? 'en',
+    distanceUnit:
+        DistancePreferenceScope.maybeOf(context)?.unit ??
+        DistanceUnit.kilometers,
   );
 }

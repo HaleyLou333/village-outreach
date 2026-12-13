@@ -686,7 +686,9 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<double>(
-                key: ValueKey('request-distance-filter-$_radiusKm'),
+                key: ValueKey(
+                  'request-distance-filter-$_radiusKm-${strings.distanceUnit.name}',
+                ),
                 initialValue: _radiusKm,
                 isExpanded: true,
                 decoration: InputDecoration(
