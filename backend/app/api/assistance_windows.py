@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.requests import CurrentUser, DatabaseSession, OperationKey
 from app.models.assistance_window import AssistanceWindow
 from app.models.help_request import HelpRequest
+from app.models.notification import Notification
 from app.schemas.assistance_windows import AssistanceWindowCreate, AssistanceWindowResponse
 from app.schemas.requests import RequestError
 from app.services.offers import accepted_offer, locked_request
@@ -28,10 +29,11 @@ def _storage_failure(session: Session) -> HTTPException:
     return HTTPException(503, "Assistance windows are temporarily unavailable.")
 
 
-def _require_participant(session: Session, request: HelpRequest, user_id: UUID) -> None:
+def _require_participant(session: Session, request: HelpRequest, user_id: UUID) -> UUID:
     offer = accepted_offer(session, request.id)
     if offer is None or user_id not in (request.requester_id, offer.helper_id):
         raise HTTPException(403, "Scheduling is restricted to the requester and accepted helper.")
+    return offer.helper_id if user_id == request.requester_id else request.requester_id
 
 
 def _require_active(request: HelpRequest) -> None:
@@ -64,6 +66,75 @@ def get_assistance_windows(
         raise _storage_failure(session) from None
 
 
+def _propose_window(
+    request_id: UUID,
+    data: AssistanceWindowCreate,
+    response: Response,
+    user: CurrentUser,
+    session: DatabaseSession,
+    idempotency_key: OperationKey,
+    replaces_window_id: UUID | None = None,
+) -> AssistanceWindowResponse:
+    try:
+        request = locked_request(session, request_id)
+        recipient_id = _require_participant(session, request, user.id)
+        previous = session.scalar(
+            select(AssistanceWindow).where(
+                AssistanceWindow.request_id == request_id,
+                AssistanceWindow.proposer_id == user.id,
+                AssistanceWindow.idempotency_key == idempotency_key,
+            )
+        )
+        if previous is not None:
+            if previous.replaces_window_id != replaces_window_id or (
+                previous.starts_at,
+                previous.ends_at,
+            ) != (data.starts_at, data.ends_at):
+                raise HTTPException(409, "Idempotency key was used for different data.")
+            response.status_code = 200
+            return AssistanceWindowResponse.model_validate(previous)
+        _require_active(request)
+        if data.starts_at <= datetime.now(UTC):
+            raise HTTPException(422, "Start time must be in the future.")
+        windows = select(AssistanceWindow).where(AssistanceWindow.request_id == request_id)
+        confirmed = session.scalar(windows.where(AssistanceWindow.status == "confirmed"))
+        if replaces_window_id is None and confirmed is not None:
+            raise HTTPException(409, "An assistance window is already confirmed.")
+        if replaces_window_id is not None and (
+            confirmed is None or confirmed.id != replaces_window_id
+        ):
+            raise HTTPException(409, "This assistance window is no longer confirmed.")
+
+        pending = session.scalar(windows.where(AssistanceWindow.status == "pending"))
+        if pending is not None:
+            pending.status = "superseded"
+            session.flush()
+
+        row = AssistanceWindow(
+            request_id=request_id,
+            proposer_id=user.id,
+            starts_at=data.starts_at,
+            ends_at=data.ends_at,
+            idempotency_key=idempotency_key,
+            replaces_window_id=replaces_window_id,
+        )
+        session.add(row)
+        if replaces_window_id is not None:
+            session.add(
+                Notification(
+                    recipient_id=recipient_id,
+                    request_id=request_id,
+                    type="assistance_reschedule_proposed",
+                )
+            )
+        session.flush()
+        result = AssistanceWindowResponse.model_validate(row)
+        session.commit()
+        return result
+    except SQLAlchemyError:
+        raise _storage_failure(session) from None
+
+
 @router.post(
     "",
     response_model=AssistanceWindowResponse,
@@ -78,51 +149,26 @@ def propose_assistance_window(
     session: DatabaseSession,
     idempotency_key: OperationKey,
 ) -> AssistanceWindowResponse:
-    try:
-        request = locked_request(session, request_id)
-        _require_participant(session, request, user.id)
-        previous = session.scalar(
-            select(AssistanceWindow).where(
-                AssistanceWindow.request_id == request_id,
-                AssistanceWindow.proposer_id == user.id,
-                AssistanceWindow.idempotency_key == idempotency_key,
-            )
-        )
-        if previous is not None:
-            if (previous.starts_at, previous.ends_at) != (data.starts_at, data.ends_at):
-                raise HTTPException(409, "Idempotency key was used for different data.")
-            response.status_code = 200
-            return AssistanceWindowResponse.model_validate(previous)
-        _require_active(request)
-        if data.starts_at <= datetime.now(UTC):
-            raise HTTPException(422, "Start time must be in the future.")
-        current = session.scalar(
-            select(AssistanceWindow).where(
-                AssistanceWindow.request_id == request_id,
-                AssistanceWindow.status.in_(("pending", "confirmed")),
-            )
-        )
-        if current is not None:
-            if current.status == "confirmed":
-                raise HTTPException(409, "An assistance window is already confirmed.")
-            current.status = "superseded"
-            # Release the partial unique index slot before inserting its replacement.
-            session.flush()
+    return _propose_window(request_id, data, response, user, session, idempotency_key)
 
-        row = AssistanceWindow(
-            request_id=request_id,
-            proposer_id=user.id,
-            starts_at=data.starts_at,
-            ends_at=data.ends_at,
-            idempotency_key=idempotency_key,
-        )
-        session.add(row)
-        session.flush()
-        result = AssistanceWindowResponse.model_validate(row)
-        session.commit()
-        return result
-    except SQLAlchemyError:
-        raise _storage_failure(session) from None
+
+@router.post(
+    "/{window_id}/reschedule",
+    response_model=AssistanceWindowResponse,
+    status_code=201,
+    responses={200: {"model": AssistanceWindowResponse, "description": "Exact proposal retry"}},
+)
+def propose_replacement_window(
+    request_id: UUID,
+    window_id: UUID,
+    data: AssistanceWindowCreate,
+    response: Response,
+    user: CurrentUser,
+    session: DatabaseSession,
+    idempotency_key: OperationKey,
+) -> AssistanceWindowResponse:
+    """Propose a replacement while keeping the current window confirmed."""
+    return _propose_window(request_id, data, response, user, session, idempotency_key, window_id)
 
 
 def _respond_to_window(
@@ -147,11 +193,26 @@ def _respond_to_window(
             raise HTTPException(403, "Only the other participant may respond to a proposal.")
         if row.status == status:
             return AssistanceWindowResponse.model_validate(row)
+        if status == "confirmed" and row.status == "superseded" and row.confirmer_id == user_id:
+            return AssistanceWindowResponse.model_validate(row)
         if row.status != "pending":
             raise HTTPException(409, "Assistance window is no longer pending.")
         if status == "confirmed":
             if row.starts_at <= datetime.now(UTC):
                 raise HTTPException(409, "Assistance window has already started.")
+            if row.replaces_window_id is not None:
+                original = session.scalar(
+                    select(AssistanceWindow).where(
+                        AssistanceWindow.id == row.replaces_window_id,
+                        AssistanceWindow.request_id == request_id,
+                        AssistanceWindow.status == "confirmed",
+                    )
+                )
+                if original is None:
+                    raise HTTPException(409, "This assistance window is no longer confirmed.")
+                original.status = "superseded"
+                # Free the confirmed slot before assigning it to the replacement.
+                session.flush()
             row.confirmer_id = user_id
         row.status = status
         result = AssistanceWindowResponse.model_validate(row)

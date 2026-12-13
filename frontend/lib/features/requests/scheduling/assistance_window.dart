@@ -3,6 +3,7 @@ enum AssistanceWindowStatus { pending, confirmed, declined, superseded }
 class AssistanceWindow {
   final String id, requestId, proposerId;
   final String? confirmerId;
+  final String? replacesWindowId;
   final DateTime startsAt, endsAt, createdAt;
   final AssistanceWindowStatus status;
 
@@ -11,6 +12,7 @@ class AssistanceWindow {
     required this.requestId,
     required this.proposerId,
     required this.confirmerId,
+    this.replacesWindowId,
     required this.startsAt,
     required this.endsAt,
     required this.createdAt,
@@ -29,6 +31,7 @@ class AssistanceWindow {
       requestId: json['request_id'] as String,
       proposerId: json['proposer_id'] as String,
       confirmerId: json['confirmer_id'] as String?,
+      replacesWindowId: json['replaces_window_id'] as String?,
       startsAt: timestamp('starts_at'),
       endsAt: timestamp('ends_at'),
       createdAt: timestamp('created_at'),

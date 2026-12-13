@@ -8,13 +8,18 @@ import 'package:village_outreach/features/requests/scheduling/assistance_schedul
 import 'package:village_outreach/features/requests/scheduling/assistance_window.dart';
 import 'package:village_outreach/features/requests/services/request_service.dart';
 
-AssistanceWindow window(AssistanceWindowStatus status, {String id = 'w1'}) {
+AssistanceWindow window(
+  AssistanceWindowStatus status, {
+  String id = 'w1',
+  String? replacesWindowId,
+}) {
   final now = DateTime.now().toUtc();
   return AssistanceWindow(
     id: id,
     requestId: 'r1',
     proposerId: 'owner',
     confirmerId: null,
+    replacesWindowId: replacesWindowId,
     startsAt: now.add(const Duration(days: 2)),
     endsAt: now.add(const Duration(days: 2, hours: 2)),
     createdAt: now,
@@ -29,6 +34,7 @@ class FakeScheduleRepository implements AssistanceScheduleRepository {
   int loads = 0;
   final confirmed = <String>[];
   final declined = <String>[];
+  final replacementTargets = <String?>[];
 
   @override
   Future<List<AssistanceWindow>> list(
@@ -67,7 +73,18 @@ class FakeScheduleRepository implements AssistanceScheduleRepository {
     String requestId,
     AssistanceInterval interval, {
     required String idempotencyKey,
+    String? replacesWindowId,
   }) async {
+    replacementTargets.add(replacesWindowId);
+    if (replacesWindowId != null) {
+      final replacement = window(
+        AssistanceWindowStatus.pending,
+        id: 'w2',
+        replacesWindowId: replacesWindowId,
+      );
+      rows = [...rows, replacement];
+      return replacement;
+    }
     throw UnimplementedError(
       'Proposal submission is covered by live acceptance testing.',
     );
@@ -108,6 +125,37 @@ Future<void> mountPanel(
 }
 
 void main() {
+  testWidgets(
+    'rescheduling preserves the confirmed time while review is pending',
+    (tester) async {
+      final repo = FakeScheduleRepository([
+        window(AssistanceWindowStatus.confirmed),
+      ]);
+      await mountPanel(tester, repo, user: 'owner');
+
+      final reschedule = find.widgetWithText(FilledButton, 'Reschedule');
+      expect(reschedule, findsOneWidget);
+      await tester.tap(reschedule);
+      await tester.pumpAndSettle();
+      expect(find.text('Propose replacement time'), findsOneWidget);
+
+      final now = DateTime.now().toUtc();
+      Navigator.of(tester.element(find.byType(AlertDialog))).pop(
+        AssistanceInterval(
+          now.add(const Duration(days: 3)),
+          now.add(const Duration(days: 3, hours: 1)),
+          now: now,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(repo.replacementTargets, ['w1']);
+      expect(find.text('Confirmed'), findsOneWidget);
+      expect(find.text('Replacement pending'), findsOneWidget);
+      expect(find.text('Confirm'), findsNothing);
+    },
+  );
+
   testWidgets('renders scheduling panel and empty history', (tester) async {
     await mountPanel(tester, FakeScheduleRepository());
     expect(find.text('Assistance schedule'), findsOneWidget);
@@ -171,14 +219,16 @@ void main() {
     expect(find.text('Pending'), findsOneWidget);
     expect(find.text('Confirm'), findsOneWidget);
   });
-  testWidgets('confirmed schedule cannot be replaced', (tester) async {
+  testWidgets('closed request keeps confirmed schedule read-only', (tester) async {
     await mountPanel(
       tester,
       FakeScheduleRepository([window(AssistanceWindowStatus.confirmed)]),
+      active: false,
     );
     expect(find.text('Confirmed'), findsOneWidget);
     expect(find.text('Propose assistance window'), findsNothing);
     expect(find.text('Propose different time'), findsNothing);
+    expect(find.text('Reschedule'), findsNothing);
     expect(find.text('Confirm'), findsNothing);
     expect(find.text('Decline'), findsNothing);
   });

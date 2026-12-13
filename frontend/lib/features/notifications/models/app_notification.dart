@@ -1,7 +1,9 @@
 enum AppNotificationType {
   offerReceived('offer_received'),
   offerAccepted('offer_accepted'),
-  messageReceived('message_received');
+  messageReceived('message_received'),
+  assistanceRescheduleProposed('assistance_reschedule_proposed'),
+  ratingReminder('rating_reminder');
 
   const AppNotificationType(this.apiValue);
 
@@ -44,6 +46,10 @@ class AppNotification {
         return 'Your Offer Was Accepted';
       case AppNotificationType.messageReceived:
         return 'New Message';
+      case AppNotificationType.assistanceRescheduleProposed:
+        return 'New time proposed';
+      case AppNotificationType.ratingReminder:
+        return 'Rate completed assistance';
     }
   }
 
@@ -55,6 +61,10 @@ class AppNotification {
         return 'Your offer was accepted. View the request for details.';
       case AppNotificationType.messageReceived:
         return 'You have a new message about a request.';
+      case AppNotificationType.assistanceRescheduleProposed:
+        return 'Open the request to review the proposed time.';
+      case AppNotificationType.ratingReminder:
+        return 'Open the completed request to leave a rating.';
     }
   }
 

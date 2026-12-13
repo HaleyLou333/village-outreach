@@ -41,7 +41,11 @@ class NotificationService implements NotificationRepository {
       'GET',
       '/notifications',
       operation: 'view notifications',
-      query: {'limit': limit.toString(), 'offset': offset.toString()},
+      query: {
+        'limit': limit.toString(),
+        'offset': offset.toString(),
+        'include_coordination_events': 'true',
+      },
     );
 
     if (result is! List) {
