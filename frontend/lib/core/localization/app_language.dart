@@ -79,6 +79,19 @@ class AppStrings {
   String get dismissEmergencyGuidance =>
       spanish ? 'Cerrar aviso de emergencia' : 'Dismiss emergency notice';
 
+  String get requestTemplate =>
+      spanish ? 'Plantilla opcional' : 'Optional template';
+  String get chooseRequestTemplate =>
+      spanish ? 'Elegir una plantilla' : 'Choose a template';
+  String get replaceRequestDraft =>
+      spanish ? '¿Reemplazar la descripción?' : 'Replace description?';
+  String get replaceRequestDraftBody => spanish
+      ? 'La plantilla reemplazará tu descripción actual. Podrás editarla después.'
+      : 'The template will replace your current description. You can edit it afterward.';
+  String get keepRequestDraft => spanish ? 'Conservar borrador' : 'Keep draft';
+  String get applyRequestTemplate =>
+      spanish ? 'Usar plantilla' : 'Use template';
+
   final String languageCode;
   bool get spanish => languageCode == 'es';
 

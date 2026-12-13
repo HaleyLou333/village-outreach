@@ -5,6 +5,7 @@ import '../../../core/accessibility/reviewed_voice_input.dart';
 import '../../../core/localization/app_language.dart';
 import '../models/help_request.dart';
 import '../widgets/emergency_guidance.dart';
+import '../widgets/request_templates.dart';
 import '../services/request_service.dart';
 import '../suggestions/ai_suggestions.dart';
 import '../suggestions/ai_suggestion_panel.dart';
@@ -339,6 +340,14 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
               ),
 
               const SizedBox(height: 24),
+
+              if (!_isEditing)
+                RequestTemplatePicker(
+                  key: ValueKey(_category),
+                  category: _category,
+                  description: _descriptionController,
+                  enabled: !_saving,
+                ),
 
               TextFormField(
                 controller: _descriptionController,
