@@ -70,6 +70,15 @@ class AppStrings {
 
   String radiusLabel(int km) =>
       formatDistance(km.toDouble(), distanceUnit, radius: true);
+  String get emergencyGuidanceTitle => spanish
+      ? 'Si se trata de una emergencia, llame al 911.'
+      : 'If this is an emergency, call 911.';
+  String get emergencyGuidanceBody => spanish
+      ? 'Village Outreach no sustituye a los servicios de emergencia.'
+      : 'Village Outreach cannot replace emergency services.';
+  String get dismissEmergencyGuidance =>
+      spanish ? 'Cerrar aviso de emergencia' : 'Dismiss emergency notice';
+
   final String languageCode;
   bool get spanish => languageCode == 'es';
 

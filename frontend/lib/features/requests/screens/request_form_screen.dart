@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/accessibility/reviewed_voice_input.dart';
 import '../../../core/localization/app_language.dart';
 import '../models/help_request.dart';
+import '../widgets/emergency_guidance.dart';
 import '../services/request_service.dart';
 import '../suggestions/ai_suggestions.dart';
 import '../suggestions/ai_suggestion_panel.dart';
@@ -357,6 +358,11 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
               ),
 
               const SizedBox(height: 12),
+              EmergencyGuidance(
+                title: _titleController,
+                description: _descriptionController,
+              ),
+
               ReviewedVoiceInput(
                 enabled: !_saving,
                 onAccepted: (transcript) {
