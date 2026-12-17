@@ -78,3 +78,58 @@ confirms the replacement and verifies an unrelated request survives removal.
 The fixed UTC cutoff test expects 0, 1 and 0 new notifications at elapsed
 23:59:59, 24:00:00 and 24:00:01. It checks the missing rater's event ID stays
 the same on retry and the participant who rated sees no reminder.
+
+## December 17 verification record
+
+Android debug build 4002, Android 36.1 emulator, application source
+`fff4968`, test scripts at `5cd531f`. The shared preview was deployed from
+`fff4968`. Identifiers below are shortened. No account tokens are needed to
+read the results.
+
+### CCVO-129
+
+```text
+2026-12-17T14:38:42Z  https://village-outreach-api-git-dev-eric-reyes-projects.vercel.app
+fff496883f82748f4418f8a8fd2219dde6e09f46 includes PR #31
+GET /health 200 ok
+OpenAPI paths and components match. POST /requests/{request_id}/assistance-windows/{window_id}/reschedule
+Negative control rejected modified local copy: Missing POST /requests/{request_id}/assistance-windows/{window_id}/reschedule
+```
+
+### CCVO-130
+
+The two runs used the same fixture name and three signed-in synthetic accounts.
+
+```text
+14:41:08 UTC  request=6d6bee4b  accepted=1  confirmed=1  outsider=403
+              both participants slot=d3dfc1c7  start=2026-12-24T14:41:13Z
+14:41:28 UTC  request=6d6bee4b  accepted=1  confirmed=1  outsider=403
+              both participants slot=d3dfc1c7  start=2026-12-24T14:41:13Z
+```
+
+In Android, the requester proposed December 22 from 10 to 11 a.m. Central.
+The helper opened the new-time notification and confirmed. Both accounts
+showed the new appointment as Confirmed and the original as Revised after
+refresh. At 14:44:57 UTC both API responses were 200 with the same confirmed
+slot `e7faa519` at 16:00–17:00 UTC on December 22 and superseded slot
+`d3dfc1c7`. The unrelated account received 403.
+
+Cleanup returned 404 on the subsequent request lookup. The requester's
+Android inbox was empty after refresh.
+
+| Records | Fixture before | Fixture after | Other rows before | Other rows after |
+| --- | ---: | ---: | ---: | ---: |
+| Requests | 1 | 0 | 16 | 16 |
+| Offers | 1 | 0 | 6 | 6 |
+| Assistance windows | 2 | 0 | 6 | 6 |
+| Notifications | 3 | 0 | 10 | 10 |
+
+### CCVO-131
+
+[Cutoff test commit](https://github.com/HaleyLou333/village-outreach/commit/947d67b11e3b72836f51396c44529d4c18ab235b)
+on disposable PostgreSQL 17.11. The fixed clock produced 0, 1 and 0 new events.
+
+```text
+tests/test_rating_reminders.py::test_exact_24_hour_cutoff_and_retry PASSED
+8 passed in 2.11s
+```
