@@ -3,7 +3,8 @@
 import anyio
 from fastapi import APIRouter, Response
 
-from app.api.requests import CurrentUser
+from app.api.requests import CurrentUser, DatabaseSession
+from app.services.ai_privacy import sanitize_text, is_safe_for_provider
 from app.schemas.ai import SuggestionRequest, SuggestionResponse
 from app.services.ai import get_ai_suggestions
 from app.services.ai_fallback import fallback_response
