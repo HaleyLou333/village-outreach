@@ -93,8 +93,8 @@ class _AiSuggestionPanelState extends State<AiSuggestionPanel> {
             ),
             Text(
               tr(
-                'Request suggestions to send your description to the suggestion service. You can ignore or edit them.',
-                'Solicita sugerencias para enviar tu descripción al servicio. Puedes ignorarlas o editarlas.',
+                'Request suggestions to send your description to the suggestion service. Avoid including names, contact details or exact addresses. You can ignore or edit suggestions.',
+                'Solicita sugerencias para enviar tu descripción al servicio. Evita incluir nombres, datos de contacto o direcciones exactas. Puedes ignorar o editar las sugerencias.',
               ),
             ),
             OutlinedButton(

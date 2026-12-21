@@ -704,8 +704,8 @@ class AppStrings {
   String get requestPhotos =>
       spanish ? 'Fotos de la solicitud' : 'Request Photos';
   String get photoOptionalHint => spanish
-      ? 'Opcional. Tu solicitud seguirá disponible si falla la carga de una foto.'
-      : 'Optional. Your request remains available if a photo fails.';
+      ? 'Opcional. Evita incluir rostros, documentos, direcciones o información privada. Tu solicitud seguirá disponible si falla la carga de una foto.'
+      : 'Optional. Avoid including faces, documents, addresses or private information. Your request remains available if a photo fails.';
   String get choosePhoto => spanish ? 'Elegir foto' : 'Choose photo';
   String get photoPreviewUnavailable =>
       spanish ? 'Vista previa no disponible' : 'Preview unavailable';

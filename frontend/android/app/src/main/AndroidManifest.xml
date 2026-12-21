@@ -18,7 +18,9 @@
     <application
         android:label="village_outreach"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/village_data_extraction_rules">
 
         <!-- CCVO-69: Google Maps configuration -->
         <meta-data

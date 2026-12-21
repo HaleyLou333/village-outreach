@@ -16,7 +16,10 @@ class DeviceRequestPhotoPicker implements RequestPhotoPicker {
   final ImagePicker _picker = ImagePicker();
 
   @override
-  Future<XFile?> pick() => _picker.pickImage(source: ImageSource.gallery);
+  Future<XFile?> pick() => _picker.pickImage(
+    source: ImageSource.gallery,
+    requestFullMetadata: false,
+  );
 }
 
 class RequestPhotoPanel extends StatefulWidget {

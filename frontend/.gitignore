@@ -46,3 +46,9 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Local Flutter build configuration and credentials (never bundle backend secrets).
+/config/
+.env
+.env.*
+!.env.example
