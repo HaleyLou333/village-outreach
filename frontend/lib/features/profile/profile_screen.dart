@@ -6,12 +6,18 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/localization/app_language.dart';
+import '../../core/network/api_failure.dart';
 import '../../core/preferences/distance_preference.dart';
 import '../onboarding/onboarding_screen.dart';
 import 'profile_service.dart';
 import 'participation_indicator.dart';
 import 'user_profile.dart';
 import 'volunteer_progress_card.dart';
+
+class _PhotoValidationException implements Exception {
+  const _PhotoValidationException({required this.tooLarge});
+  final bool tooLarge;
+}
 
 class ProfileScreen extends StatefulWidget {
   // Optional dependencies for automated testing.
@@ -72,12 +78,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (picked == null || !mounted || _profile?.id != userId) return;
         if (await picked.length() > _maxPhotoBytes) {
           if (!mounted || _profile?.id != userId) return;
-          throw FormatException(AppStrings.of(context).profileSmallerPhoto);
+          throw const _PhotoValidationException(tooLarge: true);
         }
         final bytes = await picked.readAsBytes();
         if (bytes.isEmpty || bytes.length > _maxPhotoBytes) {
           if (!mounted || _profile?.id != userId) return;
-          throw FormatException(AppStrings.of(context).profileSupportedPhoto);
+          throw const _PhotoValidationException(tooLarge: false);
         }
         if (!mounted || _profile?.id != userId) return;
         photo = await _service.uploadPhoto(bytes);
@@ -98,11 +104,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (mounted && _profile?.id == userId) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              error is FormatException
-                  ? error.message
-                  : AppStrings.of(context).profilePhotoUpdateFailed,
-            ),
+            content: Text(switch (error) {
+              _PhotoValidationException(tooLarge: true) => AppStrings.of(
+                context,
+              ).profileSmallerPhoto,
+              _PhotoValidationException() => AppStrings.of(
+                context,
+              ).profileSupportedPhoto,
+              _ => AppStrings.of(context).apiErrorMessage(
+                error,
+                fallback: AppStrings.of(context).profilePhotoUpdateFailed,
+              ),
+            }),
           ),
         );
       }
@@ -163,7 +176,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
 
       setState(() {
-        _error = error.toString();
+        _error = AppStrings.of(context).apiErrorMessage(
+          error,
+          fallback: AppStrings.of(context).profileLoadFailed,
+        );
+        if (error is RequestApiException &&
+            [401, 403, 404].contains(error.statusCode)) {
+          ++_photoGeneration;
+          _profile = null;
+          _photo = null;
+          _volunteerProgress = null;
+          _featuredBadge = null;
+          _nameController.clear();
+        }
       });
     } finally {
       if (mounted) {
@@ -212,7 +237,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       // Preserve the entered display name after a failure.
       setState(() {
-        _error = error.toString();
+        _error = AppStrings.of(context).apiErrorMessage(error);
       });
     } finally {
       if (mounted) {

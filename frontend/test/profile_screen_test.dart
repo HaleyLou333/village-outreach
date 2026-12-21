@@ -344,7 +344,7 @@ void main() {
       expect(service.saveCalls, 1);
 
       final errorFinder = find.text(
-        'The profile service is temporarily unavailable.',
+        'The service is temporarily unavailable. Please try again later.',
       );
 
       await tester.ensureVisible(errorFinder);

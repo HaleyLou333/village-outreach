@@ -51,7 +51,7 @@ class _OrganizationResourceEditorScreenState
         _resources = resources;
         _loading = false;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) {
         return;
       }
@@ -60,7 +60,10 @@ class _OrganizationResourceEditorScreenState
         _organizations = [];
         _resources = [];
         _selectedId = null;
-        _error = AppStrings.of(context).orgAccessError;
+        _error = AppStrings.of(context).apiErrorMessage(
+          error,
+          fallback: AppStrings.of(context).orgAccessError,
+        );
       });
     }
   }
@@ -117,10 +120,17 @@ class _OrganizationResourceEditorScreenState
     try {
       await _repo.disable(resource.id);
       await _load();
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppStrings.of(context).orgDisableError)),
+          SnackBar(
+            content: Text(
+              AppStrings.of(context).apiErrorMessage(
+                error,
+                fallback: AppStrings.of(context).orgDisableError,
+              ),
+            ),
+          ),
         );
       }
     }
@@ -329,10 +339,13 @@ class _OrganizationResourceFormState extends State<OrganizationResourceForm> {
       if (mounted) {
         Navigator.of(context).pop(true);
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
-          _error = AppStrings.of(context).orgSaveError;
+          _error = AppStrings.of(context).apiErrorMessage(
+            error,
+            fallback: AppStrings.of(context).orgSaveError,
+          );
           _saving = false;
         });
       }

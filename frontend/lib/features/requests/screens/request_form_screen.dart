@@ -71,7 +71,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
   late final List<RequestArea> _availableAreas;
 
   bool _saving = false;
-  String? _error;
+  ApiFailure? _error;
 
   String? _pendingKey;
   Map<String, dynamic>? _pendingPayload;
@@ -250,17 +250,11 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
       if (!mounted) return;
 
       Navigator.of(context).pop(result);
-    } on RequestApiException catch (error) {
+    } catch (error) {
       if (!mounted) return;
 
       setState(() {
-        _error = error.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-
-      setState(() {
-        _error = AppStrings.of(context).saveRequestError;
+        _error = ApiFailure.fromError(error);
       });
     } finally {
       if (mounted) {
@@ -485,7 +479,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
               if (_error != null) ...[
                 const SizedBox(height: 24),
                 Text(
-                  _error!,
+                  strings.apiFailureMessage(_error!),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ],

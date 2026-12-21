@@ -42,6 +42,7 @@ class _RequestOffersScreenState extends State<RequestOffersScreen> {
   bool _loading = true;
   bool _busy = false;
   String? _error;
+  bool _loadFailed = false;
 
   bool get _isOwner => widget.currentUserId == widget.requestOwnerId;
   bool get _canOpenConversation =>
@@ -63,6 +64,7 @@ class _RequestOffersScreenState extends State<RequestOffersScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _loadFailed = false;
     });
 
     try {
@@ -89,7 +91,16 @@ class _RequestOffersScreenState extends State<RequestOffersScreen> {
       }
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = error.toString());
+      setState(() {
+        _loadFailed = true;
+        _error = AppStrings.of(context).apiErrorMessage(error);
+        if (error is RequestApiException &&
+            [401, 403, 404].contains(error.statusCode)) {
+          _offers = [];
+          _myOffer = null;
+          _memberPreviews.clear();
+        }
+      });
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -98,8 +109,16 @@ class _RequestOffersScreenState extends State<RequestOffersScreen> {
   }
 
   Future<void> _submitOffer() async {
-    if (_busy || widget.isClosed) return;
+    if (_busy || _loading || _loadFailed || widget.isClosed) return;
 
+    if (_messageController.text.trim().isEmpty) {
+      setState(
+        () =>
+            _error = AppStrings.of(context)
+                .apiFailureMessage(ApiFailure.invalidInput),
+      );
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -117,14 +136,23 @@ class _RequestOffersScreenState extends State<RequestOffersScreen> {
       await _refresh();
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = error.toString());
+      setState(() {
+        _error = AppStrings.of(context).apiErrorMessage(error);
+        if (error is RequestApiException &&
+            [401, 403, 404].contains(error.statusCode)) {
+          _loadFailed = true;
+          _offers = [];
+          _myOffer = null;
+          _memberPreviews.clear();
+        }
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _acceptOffer(HelpOffer offer) async {
-    if (_busy || widget.isClosed) return;
+    if (_busy || _loading || _loadFailed || widget.isClosed) return;
 
     setState(() {
       _busy = true;
@@ -143,13 +171,13 @@ class _RequestOffersScreenState extends State<RequestOffersScreen> {
       await _refresh();
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = error.toString());
-
-      // A stale acceptance may mean another offer was accepted.
-      // Refresh so the screen displays the latest state.
+      // Refresh rather than automatically replay an uncertain acceptance.
+      final failure = ApiFailure.fromError(error);
       await _refresh();
-      if (!mounted) return;
-      setState(() => _error = error.toString());
+      if (!mounted || _loadFailed) return;
+      setState(
+        () => _error = AppStrings.of(context).apiFailureMessage(failure),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -254,7 +282,15 @@ class _RequestOffersScreenState extends State<RequestOffersScreen> {
                         ),
                       ),
                     ),
-                  if (_isOwner) _buildOwnerView() else _buildHelperView(),
+                  if (_loadFailed)
+                    OutlinedButton(
+                      onPressed: _busy ? null : _refresh,
+                      child: Text(AppStrings.of(context).retry),
+                    )
+                  else if (_isOwner)
+                    _buildOwnerView()
+                  else
+                    _buildHelperView(),
                 ],
               ),
             ),

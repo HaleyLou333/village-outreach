@@ -1,28 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/network/api_failure.dart';
 import '../models/help_request.dart';
 
-/// Structured API exception for form and owner-action handling.
-class RequestApiException implements Exception {
-  final int? statusCode;
-  final String message;
-  final String? code;
-  final List<dynamic> fields;
-
-  const RequestApiException(
-    this.message, {
-    this.statusCode,
-    this.code,
-    this.fields = const [],
-  });
-
-  @override
-  String toString() => message;
-}
+export '../../../core/network/api_failure.dart';
 
 /// Repository interface for dependency injection and testing.
 abstract class RequestRepository {
@@ -56,11 +41,13 @@ class RequestService implements RequestRepository {
   final SupabaseClient _supabase;
   final http.Client _httpClient;
   final bool _ownsHttpClient;
+  final Duration requestTimeout;
 
   RequestService({
     SupabaseClient? supabase,
     http.Client? httpClient,
     String? baseUrl,
+    this.requestTimeout = const Duration(seconds: 15),
   }) : _supabase = supabase ?? Supabase.instance.client,
        _httpClient = httpClient ?? http.Client(),
        _ownsHttpClient = httpClient == null,
@@ -78,7 +65,6 @@ class RequestService implements RequestRepository {
     final response = await _authorizedRequest(
       method,
       _buildUri(path, queryParameters: query),
-      operation: operation,
       body: body,
       additionalHeaders: {'Idempotency-Key': ?idempotencyKey},
     );
@@ -168,20 +154,7 @@ class RequestService implements RequestRepository {
       },
     );
 
-    debugPrint('========== FILTERED REQUEST FEED ==========');
-    debugPrint('Latitude: $latitude');
-    debugPrint('Longitude: $longitude');
-    debugPrint('Radius: $radiusKm km');
-    debugPrint('Category: ${category ?? "All"}');
-    debugPrint('Urgency: ${urgency ?? "All"}');
-    debugPrint('Limit: $limit');
-    debugPrint('Offset: $offset');
-
-    final response = await _authorizedRequest(
-      'GET',
-      uri,
-      operation: 'view requests',
-    );
+    final response = await _authorizedRequest('GET', uri);
 
     try {
       final decoded = jsonDecode(response.body);
@@ -194,13 +167,8 @@ class RequestService implements RequestRepository {
           .map((item) => HelpRequest.fromJson(item as Map<String, dynamic>))
           .toList();
 
-      debugPrint('Requests returned: ${requests.length}');
-      debugPrint('===========================================');
-
       return requests;
-    } catch (error) {
-      debugPrint('Failed to parse request feed: $error');
-
+    } catch (_) {
       throw const RequestApiException(
         'The server returned an unexpected requests response.',
       );
@@ -212,21 +180,9 @@ class RequestService implements RequestRepository {
   Future<HelpRequest> getRequestDetail(String requestId) async {
     final uri = _buildUri('/requests/${Uri.encodeComponent(requestId)}');
 
-    debugPrint('========== REQUEST DETAILS ==========');
-    debugPrint('Request ID: $requestId');
+    final response = await _authorizedRequest('GET', uri);
 
-    final response = await _authorizedRequest(
-      'GET',
-      uri,
-      operation: 'view requests',
-    );
-
-    final request = _decodeRequest(response);
-
-    debugPrint('Request details loaded successfully.');
-    debugPrint('=====================================');
-
-    return request;
+    return _decodeRequest(response);
   }
 
   /// Creates a request using a caller-provided idempotency key.
@@ -245,23 +201,14 @@ class RequestService implements RequestRepository {
       throw const RequestApiException('Invalid request submission key.');
     }
 
-    debugPrint('========== CREATE REQUEST ==========');
-
     final response = await _authorizedRequest(
       'POST',
       uri,
-      operation: 'create requests',
       body: data,
       additionalHeaders: {'Idempotency-Key': idempotencyKey},
     );
 
-    final request = _decodeRequest(response);
-
-    debugPrint('Request created or retrieved successfully.');
-    debugPrint('HTTP status: ${response.statusCode}');
-    debugPrint('====================================');
-
-    return request;
+    return _decodeRequest(response);
   }
 
   /// Updates an existing request.
@@ -279,33 +226,15 @@ class RequestService implements RequestRepository {
 
     final uri = _buildUri('/requests/${Uri.encodeComponent(requestId)}');
 
-    debugPrint('========== UPDATE REQUEST ==========');
-    debugPrint('Request ID: $requestId');
+    final response = await _authorizedRequest('PATCH', uri, body: changes);
 
-    final response = await _authorizedRequest(
-      'PATCH',
-      uri,
-      operation: 'update requests',
-      body: changes,
-    );
-
-    final request = _decodeRequest(response);
-
-    debugPrint('Request updated successfully.');
-    debugPrint('====================================');
-
-    return request;
+    return _decodeRequest(response);
   }
 
   /// Builds API URLs and validates configuration.
   Uri _buildUri(String path, {Map<String, String>? queryParameters}) {
     if (_baseUrl.trim().isEmpty) {
-      debugPrint('CONFIGURATION ERROR: API_BASE_URL is missing.');
-
-      throw const RequestApiException(
-        'API configuration is missing. '
-        'Check frontend/config/dev.json.',
-      );
+      throw const RequestApiException('The service is not configured.');
     }
 
     final baseUri = Uri.tryParse(_baseUrl);
@@ -313,9 +242,7 @@ class RequestService implements RequestRepository {
     if (baseUri == null ||
         (baseUri.scheme != 'http' && baseUri.scheme != 'https') ||
         baseUri.host.isEmpty) {
-      throw const RequestApiException(
-        'API_BASE_URL must be a valid HTTP or HTTPS URL.',
-      );
+      throw const RequestApiException('The service is not configured.');
     }
 
     final normalizedBase = _baseUrl.replaceFirst(RegExp(r'/$'), '');
@@ -331,26 +258,18 @@ class RequestService implements RequestRepository {
   Future<http.Response> _authorizedRequest(
     String method,
     Uri uri, {
-    required String operation,
     Map<String, dynamic>? body,
     Map<String, String>? additionalHeaders,
   }) async {
-    debugPrint('-------------------------------------');
-    debugPrint('API Request: $method $uri');
-
     final session = _supabase.auth.currentSession;
-    var token = session?.accessToken;
+    final token = session?.accessToken;
 
     if (token == null || token.isEmpty) {
-      debugPrint('AUTH ERROR: No active Supabase session.');
-
       throw const RequestApiException(
         'You must be signed in to continue.',
         statusCode: 401,
       );
     }
-
-    debugPrint('Supabase session: Available');
 
     Future<http.Response> send(String accessToken) async {
       final headers = <String, String>{
@@ -364,196 +283,141 @@ class RequestService implements RequestRepository {
 
       switch (method) {
         case 'GET':
-          return _httpClient
-              .get(uri, headers: headers)
-              .timeout(const Duration(seconds: 15));
+          return _httpClient.get(uri, headers: headers).timeout(requestTimeout);
 
         case 'POST':
           return _httpClient
               .post(uri, headers: headers, body: encodedBody)
-              .timeout(const Duration(seconds: 15));
+              .timeout(requestTimeout);
 
         case 'PATCH':
           return _httpClient
               .patch(uri, headers: headers, body: encodedBody)
-              .timeout(const Duration(seconds: 15));
+              .timeout(requestTimeout);
 
         default:
           throw const RequestApiException('Unsupported HTTP operation.');
       }
     }
 
-    http.Response response;
-
-    try {
-      response = await send(token);
-    } catch (error) {
-      debugPrint('NETWORK ERROR during $operation: $error');
-
-      throw const RequestApiException(
-        'Unable to connect to the request service. '
-        'Check your connection and try again.',
-      );
-    }
-
-    debugPrint('Initial HTTP status: ${response.statusCode}');
+    var response = await _sendSafely(() => send(token));
 
     if (response.statusCode == 401) {
-      debugPrint('HTTP 401: Attempting token refresh.');
-
+      late final String refreshedToken;
       try {
         if (_supabase.auth.currentSession?.user.id != session?.user.id) {
           throw const RequestApiException('The signed-in account changed.');
         }
 
-        final refreshed = await _supabase.auth.refreshSession();
+        final refreshed = await _supabase.auth.refreshSession().timeout(
+          requestTimeout,
+        );
 
-        token = refreshed.session?.accessToken;
-
-        if (token == null ||
-            token.isEmpty ||
+        final newToken = refreshed.session?.accessToken;
+        if (newToken == null ||
+            newToken.isEmpty ||
             refreshed.session?.user.id != session?.user.id ||
             _supabase.auth.currentSession?.user.id != session?.user.id) {
           throw const RequestApiException('No refreshed access token.');
         }
-      } catch (error) {
-        debugPrint('TOKEN REFRESH ERROR: $error');
-
+        refreshedToken = newToken;
+      } catch (_) {
+        // The API rejected this credential. Until refresh succeeds, do not
+        // retain protected results as though this were only a network failure.
         throw const RequestApiException(
           'Your session has expired. Please sign in again.',
           statusCode: 401,
         );
       }
 
-      try {
-        response = await send(token);
-
-        debugPrint('HTTP status after refresh: ${response.statusCode}');
-      } catch (error) {
-        debugPrint('NETWORK ERROR after token refresh: $error');
-
-        throw const RequestApiException(
-          'Unable to connect to the request service. '
-          'Please try again.',
-        );
-      }
+      response = await _sendSafely(() => send(refreshedToken));
     }
 
-    debugPrint('Final HTTP status: ${response.statusCode}');
-
-    debugPrint(
-      'Response content type: '
-      '${response.headers['content-type'] ?? 'unknown'}',
-    );
-
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      debugPrint('API request completed successfully.');
-
       return response;
     }
 
-    throw _parseApiError(response, operation);
+    throw _parseApiError(response);
   }
 
-  /// Converts backend error responses into user-friendly errors.
-  RequestApiException _parseApiError(http.Response response, String operation) {
+  /// Do not automatically retry transport failures: a mutation might already
+  /// have reached the server. The caller controls retries and idempotency.
+  Future<http.Response> _sendSafely(
+    Future<http.Response> Function() send,
+  ) async {
+    try {
+      return await send();
+    } on RequestApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const RequestApiException(
+        'The service took too long to respond. Please try again.',
+        kind: ApiFailure.timeout,
+      );
+    } on http.ClientException {
+      throw const RequestApiException(
+        'Unable to connect to the service. Check your connection and try again.',
+        kind: ApiFailure.connection,
+      );
+    } catch (_) {
+      throw const RequestApiException(
+        'Unable to complete the operation. Please try again.',
+      );
+    }
+  }
+
+  /// Keep structured metadata for existing callers, but never expose arbitrary
+  /// backend detail as the exception's display text.
+  RequestApiException _parseApiError(http.Response response) {
     String? detail;
     String? code;
     List<dynamic> fields = const [];
 
     try {
       final decoded = jsonDecode(response.body);
-
       if (decoded is Map<String, dynamic>) {
-        final rawDetail = decoded['detail'];
-
-        if (rawDetail is String) {
-          detail = rawDetail;
+        if (decoded['detail'] is String) {
+          detail = decoded['detail'] as String;
         }
-
         if (decoded['code'] is String) {
           code = decoded['code'] as String;
         }
-
         if (decoded['fields'] is List) {
           fields = decoded['fields'] as List<dynamic>;
         }
       }
     } catch (_) {
-      // Keep a generic error if the response is not JSON.
+      // Non-JSON responses still use the status-based message.
     }
 
-    debugPrint(
-      'API ERROR: $operation failed with HTTP '
-      '${response.statusCode}',
+    final failure = ApiFailure.fromStatus(response.statusCode);
+    // Preserve the existing closed-conversation signal without forwarding
+    // arbitrary backend text. The messaging UI uses this fixed message.
+    final message = switch (failure) {
+      ApiFailure.conflict
+          when detail == 'New messages are not allowed on closed requests.' =>
+        'New messages are not allowed on closed requests.',
+      ApiFailure.invalidInput => 'Please review the information entered.',
+      ApiFailure.unauthenticated =>
+        'Your session expired. Please sign in again.',
+      ApiFailure.forbidden => 'You do not have permission for this operation.',
+      ApiFailure.notFound => 'The requested item could not be found.',
+      ApiFailure.conflict =>
+        'This operation conflicts with an existing change.',
+      ApiFailure.timeout =>
+        'The service took too long to respond. Please retry.',
+      ApiFailure.rateLimited => 'Too many requests. Please wait and try again.',
+      ApiFailure.unavailable =>
+        'The service is temporarily unavailable. Please retry.',
+      _ => 'Unable to complete the operation. Please try again.',
+    };
+
+    return RequestApiException(
+      message,
+      statusCode: response.statusCode,
+      code: code,
+      fields: fields,
     );
-
-    switch (response.statusCode) {
-      case 400:
-        return RequestApiException(
-          detail ?? 'The request could not be processed.',
-          statusCode: 400,
-          code: code,
-          fields: fields,
-        );
-
-      case 401:
-        return const RequestApiException(
-          'Your session is unauthorized. Please sign in again.',
-          statusCode: 401,
-        );
-
-      case 403:
-        return const RequestApiException(
-          'You do not have permission to modify this request.',
-          statusCode: 403,
-        );
-
-      case 404:
-        return const RequestApiException(
-          'This request could not be found.',
-          statusCode: 404,
-        );
-
-      case 409:
-        return RequestApiException(
-          detail ?? 'This request conflicts with an existing operation.',
-          statusCode: 409,
-          code: code,
-          fields: fields,
-        );
-
-      case 422:
-        return RequestApiException(
-          detail ?? 'Please review the information entered.',
-          statusCode: 422,
-          code: code,
-          fields: fields,
-        );
-
-      case 503:
-        return const RequestApiException(
-          'The request service is temporarily unavailable. '
-          'Please retry.',
-          statusCode: 503,
-        );
-
-      default:
-        if (response.statusCode >= 500) {
-          return RequestApiException(
-            'The request service is temporarily unavailable. '
-            'Please retry.',
-            statusCode: response.statusCode,
-          );
-        }
-
-        return RequestApiException(
-          detail ?? 'Unable to complete the request.',
-          statusCode: response.statusCode,
-          code: code,
-          fields: fields,
-        );
-    }
   }
 
   /// Parses a successful single-request response.
@@ -566,9 +430,7 @@ class RequestService implements RequestRepository {
       }
 
       return HelpRequest.fromJson(decoded);
-    } catch (error) {
-      debugPrint('Failed to parse request response: $error');
-
+    } catch (_) {
       throw const RequestApiException(
         'The server returned an unexpected request response.',
       );

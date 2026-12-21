@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../network/api_failure.dart';
 import '../preferences/distance_preference.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -94,6 +95,67 @@ class AppStrings {
 
   final String languageCode;
   bool get spanish => languageCode == 'es';
+
+  /// CCVO-123: Fixed, localized recovery guidance, never server-supplied text.
+  String apiFailureMessage(ApiFailure failure) => switch (failure) {
+    ApiFailure.connection =>
+      spanish
+          ? 'No se pudo conectar. Revisa tu conexión a internet e inténtalo de nuevo.'
+          : 'Unable to connect. Check your internet connection and try again.',
+    ApiFailure.timeout =>
+      spanish
+          ? 'El servicio tardó demasiado en responder. Inténtalo de nuevo.'
+          : 'The service took too long to respond. Please try again.',
+    ApiFailure.unavailable =>
+      spanish
+          ? 'El servicio no está disponible temporalmente. Inténtalo de nuevo más tarde.'
+          : 'The service is temporarily unavailable. Please try again later.',
+    ApiFailure.rateLimited =>
+      spanish
+          ? 'Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.'
+          : 'Too many requests. Wait a moment and try again.',
+    ApiFailure.unauthenticated =>
+      spanish
+          ? 'Tu sesión ha caducado. Vuelve a iniciar sesión.'
+          : 'Your session has expired. Please sign in again.',
+    ApiFailure.forbidden =>
+      spanish
+          ? 'No tienes permiso para realizar esta acción.'
+          : 'You do not have permission to perform this action.',
+    ApiFailure.notFound =>
+      spanish
+          ? 'No se encontró el elemento solicitado. Actualiza la pantalla.'
+          : 'The requested item could not be found. Refresh the screen.',
+    ApiFailure.conflict =>
+      spanish
+          ? 'La información ha cambiado. Revísala antes de volver a intentarlo.'
+          : 'The information has changed. Review it before trying again.',
+    ApiFailure.invalidInput =>
+      spanish
+          ? 'Revisa la información ingresada e inténtalo de nuevo.'
+          : 'Review the information entered and try again.',
+    ApiFailure.unexpected =>
+      spanish
+          ? 'No se pudo completar la acción. Inténtalo de nuevo.'
+          : 'Unable to complete the action. Please try again.',
+  };
+
+  String get retainedResultsNotice => spanish
+      ? 'Se muestran resultados cargados anteriormente. Es posible que estén desactualizados.'
+      : 'Showing previously loaded results. They may be out of date.';
+
+  String get retainedNotificationsReadOnly => spanish
+      ? 'Actualiza la lista antes de abrir notificaciones.'
+      : 'Refresh the list before opening notifications.';
+
+  /// Use the shared category when known; retain safe feature-specific fallback
+  /// copy for unclassified failures. Never render an exception's raw message.
+  String apiErrorMessage(Object error, {String? fallback}) {
+    final failure = ApiFailure.fromError(error);
+    return failure == ApiFailure.unexpected && fallback != null
+        ? fallback
+        : apiFailureMessage(failure);
+  }
 
   // CCVO-82: Final audit UI copy. Preserve API keys and brand name.
   String get accountCreationDisplayName =>
@@ -650,7 +712,7 @@ class AppStrings {
     if (message == 'Private photo viewing is not available yet.') {
       return photoViewingUnavailable;
     }
-    return spanish ? photoOperationFailed : message;
+    return apiErrorMessage(error, fallback: photoOperationFailed);
   }
 
   // CCVO-82: Notification inbox display strings (API values remain unchanged).

@@ -175,13 +175,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
 
       setState(() {
         _loadingProfile = false;
-        _profileError = error.toString();
+        _profileError = AppStrings.of(context).apiErrorMessage(error);
         _applicationUserId = null;
       });
-
-      if (kDebugMode) {
-        debugPrint('Profile loading failed: $error');
-      }
     }
   }
 
@@ -211,7 +207,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
 
       setState(() {
         _loading = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _error = AppStrings.of(context).apiErrorMessage(error);
       });
     }
   }
@@ -428,7 +424,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       if (!mounted) return;
 
       setState(() {
-        _actionError = error.message;
+        _actionError = strings.apiErrorMessage(error);
       });
 
       if (error.statusCode == 403 ||
@@ -440,12 +436,11 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       if (!mounted) return;
 
       setState(() {
-        _actionError = strings.updateRequestFailed;
+        _actionError = strings.apiErrorMessage(
+          error,
+          fallback: strings.updateRequestFailed,
+        );
       });
-
-      if (kDebugMode) {
-        debugPrint('Request status update failed: $error');
-      }
     } finally {
       if (mounted) {
         setState(() {

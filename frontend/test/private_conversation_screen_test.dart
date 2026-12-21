@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:village_outreach/core/localization/app_language.dart';
+import 'package:village_outreach/features/requests/services/request_service.dart';
+import 'package:village_outreach/features/messaging/models/private_message.dart';
 import 'package:village_outreach/features/messaging/screens/private_conversation_screen.dart';
 import 'package:village_outreach/features/messaging/services/message_service.dart';
 
@@ -29,6 +32,31 @@ class ForwardMessageRepository extends MockMessageRepository {
       messages: messages,
       nextCursor: end < all.length ? '$end' : null,
       refreshCursor: '$end',
+    );
+  }
+}
+
+class RetryMessageRepository extends MockMessageRepository {
+  final attemptedKeys = <String>[];
+  @override
+  Future<PrivateMessage> sendMessage({
+    required String requestId,
+    required String senderId,
+    required String clientMessageId,
+    required String body,
+  }) async {
+    attemptedKeys.add(clientMessageId);
+    if (attemptedKeys.length == 1) {
+      throw const MessageException(
+        'private backend text',
+        kind: ApiFailure.timeout,
+      );
+    }
+    return super.sendMessage(
+      requestId: requestId,
+      senderId: senderId,
+      clientMessageId: clientMessageId,
+      body: body,
     );
   }
 }
@@ -77,6 +105,45 @@ void main() {
       currentUserId: 'owner-1',
     );
     expect(page.messages.length, 1);
+  });
+
+  testWidgets('CCVO-123 timed-out message retains draft and key on retry', (
+    tester,
+  ) async {
+    final retryRepo = RetryMessageRepository()
+      ..configureConversation(
+        requestId: 'request-1',
+        requesterId: 'owner-1',
+        acceptedHelperId: 'helper-1',
+      );
+    repository = retryRepo;
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('message-input')),
+      'Test draft',
+    );
+    await tester.tap(find.byKey(const Key('send-message')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(AppStrings('en').apiFailureMessage(ApiFailure.timeout)),
+      findsOneWidget,
+    );
+    expect(find.textContaining('private backend text'), findsNothing);
+    expect(find.text('Test draft'), findsOneWidget);
+    expect(retryRepo.attemptedKeys, hasLength(1));
+
+    await tester.tap(
+      find.byKey(Key('retry-${retryRepo.attemptedKeys.single}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(retryRepo.attemptedKeys, hasLength(2));
+    expect(retryRepo.attemptedKeys.first, retryRepo.attemptedKeys.last);
+    expect(find.text('Test draft'), findsOneWidget);
+    expect(find.text('Sent'), findsOneWidget);
+    expect(find.byKey(const Key('message-error')), findsNothing);
   });
 
   testWidgets('unauthorized helper cannot read or send', (tester) async {

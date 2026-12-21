@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:village_outreach/core/localization/app_language.dart';
 
 import 'package:village_outreach/features/notifications/models/app_notification.dart';
 import 'package:village_outreach/features/notifications/screens/notification_screen.dart';
@@ -32,10 +33,13 @@ class FakeNotificationRepository implements NotificationRepository {
   List<AppNotification> notifications = [];
 
   bool failLoad = false;
+  Object? loadFailure;
   bool failMarkRead = false;
+  Object? failureAfterRead;
 
   int loadCalls = 0;
   int readCalls = 0;
+  final List<int> offsets = [];
 
   @override
   Future<List<AppNotification>> getNotifications({
@@ -43,7 +47,9 @@ class FakeNotificationRepository implements NotificationRepository {
     int offset = 0,
   }) async {
     loadCalls++;
+    offsets.add(offset);
 
+    if (loadFailure != null) throw loadFailure!;
     if (failLoad) {
       throw Exception('Notifications unavailable');
     }
@@ -86,6 +92,7 @@ class FakeNotificationRepository implements NotificationRepository {
     );
 
     notifications[index] = updated;
+    if (failureAfterRead != null) loadFailure = failureAfterRead;
 
     return updated;
   }
@@ -141,6 +148,202 @@ Future<void> pumpNotificationScreen(
 }
 
 void main() {
+  group('CCVO-123 notification recovery', () {
+    testWidgets('same-account failure retains inbox as read-only until retry', (
+      tester,
+    ) async {
+      final repository = FakeNotificationRepository()
+        ..notifications = [makeNotification()];
+      await pumpNotificationScreen(
+        tester,
+        repository,
+        onOpenRequest: (_, _) async {},
+      );
+      repository.loadFailure = const RequestApiException(
+        'private',
+        statusCode: 503,
+      );
+      await tester.tap(find.byTooltip('Refresh notifications'));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings('en').retainedResultsNotice), findsOneWidget);
+      expect(
+        find.byKey(const Key('notification-$notificationId')),
+        findsOneWidget,
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      final tile = tester.widget<ListTile>(
+        find.widgetWithText(ListTile, 'New Offer Received'),
+      );
+      expect(tile.onTap, isNull);
+      expect(repository.readCalls, 0);
+
+      repository.loadFailure = null;
+      repository.notifications = [];
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('notification-$notificationId')),
+        findsNothing,
+      );
+      expect(find.text('No notifications yet'), findsOneWidget);
+      expect(repository.offsets, [0, 0, 0]);
+    });
+
+    testWidgets('confirmed read status survives a failed subsequent refresh', (
+      tester,
+    ) async {
+      final repository = FakeNotificationRepository()
+        ..notifications = [makeNotification()]
+        ..failureAfterRead = const RequestApiException(
+          'offline',
+          statusCode: 503,
+        );
+      var opened = false;
+      await pumpNotificationScreen(
+        tester,
+        repository,
+        onOpenRequest: (_, _) async {
+          opened = true;
+        },
+      );
+      await tester.tap(find.text('New Offer Received'));
+      await tester.pumpAndSettle();
+      expect(repository.readCalls, 1);
+      expect(opened, isFalse);
+      expect(
+        find.byKey(const Key('notification-$notificationId')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('unread-$notificationId')), findsNothing);
+      expect(find.text(AppStrings('en').retainedResultsNotice), findsOneWidget);
+      repository.failureAfterRead = null;
+      repository.loadFailure = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(repository.readCalls, 1);
+      expect(find.text(AppStrings('en').retainedResultsNotice), findsNothing);
+    });
+
+    testWidgets(
+      'account switch while stale clears old inbox even if new load fails',
+      (tester) async {
+        final auth = StreamController<String?>.broadcast();
+        addTearDown(auth.close);
+        final repository = FakeNotificationRepository()
+          ..notifications = [makeNotification()];
+        await pumpNotificationScreen(
+          tester,
+          repository,
+          initialUserId: userA,
+          authUserChanges: auth.stream,
+        );
+        repository.loadFailure = const RequestApiException(
+          'offline',
+          kind: ApiFailure.connection,
+        );
+        await tester.tap(find.byTooltip('Refresh notifications'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('notification-$notificationId')),
+          findsOneWidget,
+        );
+
+        auth.add(userB);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('notification-$notificationId')),
+          findsNothing,
+        );
+        expect(find.text(AppStrings('en').retainedResultsNotice), findsNothing);
+        expect(find.text('Retry'), findsOneWidget);
+        expect(repository.loadCalls, 3);
+      },
+    );
+
+    for (final status in [401, 403]) {
+      testWidgets('HTTP $status clears previously loaded notifications', (
+        tester,
+      ) async {
+        final repository = FakeNotificationRepository()
+          ..notifications = [makeNotification()];
+        await pumpNotificationScreen(tester, repository);
+        repository.loadFailure = RequestApiException(
+          'private',
+          statusCode: status,
+        );
+        await tester.tap(find.byTooltip('Refresh notifications'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('notification-$notificationId')),
+          findsNothing,
+        );
+        expect(find.text(AppStrings('en').retainedResultsNotice), findsNothing);
+        expect(
+          find.text(
+            AppStrings('en').apiFailureMessage(ApiFailure.fromStatus(status)),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('notification pagination failure retries original offset', (
+      tester,
+    ) async {
+      final repository = FakeNotificationRepository()
+        ..notifications = List.generate(
+          21,
+          (index) => makeNotification(id: 'notification-$index'),
+        );
+      await pumpNotificationScreen(tester, repository);
+      final more = find.text('Load More');
+      await tester.scrollUntilVisible(
+        more,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      repository.loadFailure = const RequestApiException(
+        'timeout',
+        kind: ApiFailure.timeout,
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(more);
+      await tester.pumpAndSettle();
+      expect(more.hitTestable(), findsOneWidget);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(repository.offsets, [0, 20]);
+      expect(
+        find.byKey(const Key('notification-notification-19')),
+        findsOneWidget,
+      );
+      repository.loadFailure = null;
+      final retry = find.text('Retry loading more');
+      await tester.scrollUntilVisible(
+        retry,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      expect(retry.hitTestable(), findsOneWidget);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(repository.offsets, [0, 20, 20]);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('notification-notification-20')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('notification-notification-20')),
+        findsOneWidget,
+      );
+    });
+  });
+
   group('CCVO-74 Notification Inbox', () {
     for (final event in {
       'rating_reminder': 'Rate completed assistance',
@@ -261,6 +464,30 @@ void main() {
       expect(find.text('Your Offer Was Accepted'), findsOneWidget);
 
       expect(find.text('New Message'), findsOneWidget);
+    });
+
+    testWidgets('CCVO-123 unavailable API uses safe inbox feedback and retry', (
+      tester,
+    ) async {
+      final repository = FakeNotificationRepository()
+        ..loadFailure = const RequestApiException(
+          'private diagnostic',
+          statusCode: 503,
+        );
+      await pumpNotificationScreen(tester, repository);
+      expect(
+        find.text(
+          'The service is temporarily unavailable. Please try again later.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('private diagnostic'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      repository.loadFailure = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('No notifications yet'), findsOneWidget);
+      expect(repository.loadCalls, 2);
     });
 
     testWidgets('retries after a loading failure', (tester) async {
