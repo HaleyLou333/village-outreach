@@ -1,10 +1,12 @@
 """Verify the scheduled job through the private inbox and profile APIs."""
 
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import pytest
 
 from app.jobs.rating_reminders import send_rating_reminders
+from app.models import HelpRequest
 from tests.test_ratings_api import completed_request as completed_request
 from tests.test_ratings_api import matched_request as matched_request
 from tests.test_request_api import request_client as request_client
@@ -55,6 +57,26 @@ def test_reminder_waits_until_24_hours_after_completion(completed_request, db_se
     assert run_job(db_session) == 1
     assert reminders(client, helper) == []
     assert len(reminders(client, owner)) == 1
+
+
+def test_exact_24_hour_cutoff_and_retry(completed_request, db_session):
+    client, (owner, helper, _, _), route = completed_request
+    assert client.post(route, headers=helper, json={"score": 5}).status_code == 201
+    completed_at = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    request = db_session.get(HelpRequest, UUID(route.split("/")[2]))
+    request.updated_at = completed_at
+    db_session.commit()
+
+    cutoff = completed_at + timedelta(hours=24)
+    assert send_rating_reminders(db_session, now=cutoff - timedelta(seconds=1)) == 0
+    assert reminders(client, owner) == reminders(client, helper) == []
+    assert send_rating_reminders(db_session, now=cutoff) == 1
+    [event] = reminders(client, owner)
+    assert event["request_id"] == route.split("/")[2]
+    assert reminders(client, helper) == []
+    assert send_rating_reminders(db_session, now=cutoff + timedelta(seconds=1)) == 0
+    assert reminders(client, owner) == [event]
+    assert reminders(client, helper) == []
 
 
 def test_respects_recipient_preference_at_send_time(completed_request, db_session):
