@@ -190,6 +190,39 @@ Future<void> editName(WidgetTester tester, String name) async {
 // ============================================================
 
 void main() {
+  testWidgets(
+    'tutorial replay returns to settings without changing preferences',
+    (tester) async {
+      const key = 'onboarding.completed.v1.test-user';
+      SharedPreferences.setMockInitialValues({key: true});
+      await openProfile(tester, FakeAccountProfileService());
+      await tapControl(tester, 'view-app-tutorial');
+      expect(find.text('Step 1 of 6'), findsOneWidget);
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileScreen), findsOneWidget);
+      await tapControl(tester, 'view-app-tutorial');
+      for (var i = 0; i < 5; i++) {
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Get Started'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileScreen), findsOneWidget);
+      await tapControl(tester, 'view-app-tutorial');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileScreen), findsOneWidget);
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.getBool(key), isTrue);
+    },
+  );
+
+  test('tutorial replay labels are localized', () {
+    expect(AppStrings('en').onboardingReplay, 'View App Tutorial');
+    expect(AppStrings('es').onboardingReplay, 'Ver tutorial de la aplicación');
+  });
+
   testWidgets('Spanish settings render while the optional photo is pending', (
     tester,
   ) async {
@@ -311,7 +344,7 @@ void main() {
       expect(service.saveCalls, 1);
 
       final errorFinder = find.text(
-        'The profile service is temporarily unavailable.',
+        'The service is temporarily unavailable. Please try again later.',
       );
 
       await tester.ensureVisible(errorFinder);

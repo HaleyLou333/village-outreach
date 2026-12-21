@@ -195,7 +195,9 @@ void main() {
       await submitReport(tester);
 
       expect(
-        find.text('Reporting is temporarily unavailable.'),
+        find.text(
+          'The service is temporarily unavailable. Please try again later.',
+        ),
         findsOneWidget,
       );
 
@@ -233,7 +235,7 @@ void main() {
       await submitReport(tester);
 
       expect(
-        find.text('The report target could not be found.'),
+        find.text('The requested item could not be found. Refresh the screen.'),
         findsOneWidget,
       );
 
@@ -252,7 +254,7 @@ void main() {
       await submitReport(tester);
 
       expect(
-        find.text('Your session expired. Please sign in again.'),
+        find.text('Your session has expired. Please sign in again.'),
         findsOneWidget,
       );
 

@@ -6,6 +6,7 @@ import 'zip_code_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/localization/app_language.dart';
+import '../../core/network/retained_results_notice.dart';
 import '../../core/theme/app_colors.dart';
 import '../notifications/screens/notification_screen.dart';
 import '../profile/profile_screen.dart';
@@ -16,6 +17,14 @@ import '../requests/services/request_service.dart';
 import '../requests/widgets/request_card.dart';
 import '../resources/screens/resource_screen.dart';
 import '../resources/services/location_service.dart';
+
+typedef _FeedQuery = ({
+  double latitude,
+  double longitude,
+  double radiusKm,
+  String? category,
+  String? urgency,
+});
 
 class HomeScreen extends StatefulWidget {
   final RequestRepository? requestRepository;
@@ -49,6 +58,15 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _usingCurrentLocation = false;
   bool _locationUnavailable = false;
   int _feedGeneration = 0;
+  _FeedQuery? _loadedQuery;
+  _FeedQuery? _pendingQuery;
+
+  void _clearFeed() {
+    _requests.clear();
+    _loadedQuery = null;
+    _nextOffset = 0;
+    _hasMore = false;
+  }
 
   bool get _hasActiveFilters =>
       _category != null || _urgency != null || _radiusKm != 10;
@@ -116,8 +134,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loadingMore = false;
   bool _hasMore = true;
 
-  String? _error;
-  String? _loadMoreError;
+  ApiFailure? _error;
+  ApiFailure? _loadMoreError;
 
   @override
   void initState() {
@@ -161,32 +179,40 @@ class _HomeScreenState extends State<HomeScreen> {
   ///
   /// Also used for pull-to-refresh and after request creation.
   Future<void> _loadRequests({RequestArea? area}) async {
-    final generation = ++_feedGeneration;
     final searchArea = area ?? _searchArea;
     if (searchArea == null) {
       setState(() {
         _loading = false;
-        _hasMore = false;
+        _clearFeed();
       });
       return;
     }
+    final query = (
+      latitude: searchArea.latitude,
+      longitude: searchArea.longitude,
+      radiusKm: _radiusKm,
+      category: _category,
+      urgency: _urgency,
+    );
+    if (_loading && query == _pendingQuery) return;
+    final generation = ++_feedGeneration;
     setState(() {
       _searchArea = searchArea;
+      _pendingQuery = query;
       _loading = true;
       _loadingMore = false;
       _error = null;
       _loadMoreError = null;
-      _nextOffset = 0;
-      _hasMore = true;
+      if (_loadedQuery != query) _clearFeed();
     });
 
     try {
       final results = await _requestService.getNearbyRequests(
-        latitude: searchArea.latitude,
-        longitude: searchArea.longitude,
-        radiusKm: _radiusKm,
-        category: _category,
-        urgency: _urgency,
+        latitude: query.latitude,
+        longitude: query.longitude,
+        radiusKm: query.radiusKm,
+        category: query.category,
+        urgency: query.urgency,
         limit: _pageSize,
         offset: 0,
       );
@@ -194,10 +220,13 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted || generation != _feedGeneration) return;
 
       setState(() {
+        final ids = <String>{};
         _requests
           ..clear()
-          ..addAll(results);
+          ..addAll(results.where((item) => ids.add(item.id)));
 
+        _loadedQuery = query;
+        _pendingQuery = null;
         _nextOffset = results.length;
         _hasMore = results.length == _pageSize;
         _loading = false;
@@ -207,14 +236,23 @@ class _HomeScreenState extends State<HomeScreen> {
 
       setState(() {
         _loading = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _pendingQuery = null;
+        final failure = ApiFailure.fromError(error);
+        if (!failure.canRetainLoadedData) _clearFeed();
+        _error = failure;
       });
     }
   }
 
   /// Loads additional nearby requests.
   Future<void> _loadMore() async {
-    if (_searchArea == null || _loading || _loadingMore || !_hasMore) return;
+    if (_searchArea == null ||
+        _loading ||
+        _loadingMore ||
+        !_hasMore ||
+        _error != null) {
+      return;
+    }
     final generation = _feedGeneration;
 
     setState(() {
@@ -238,7 +276,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         final existingIds = _requests.map((r) => r.id).toSet();
 
-        _requests.addAll(results.where((r) => !existingIds.contains(r.id)));
+        _requests.addAll(results.where((r) => existingIds.add(r.id)));
         _nextOffset += results.length;
 
         _hasMore = results.length == _pageSize;
@@ -249,7 +287,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
       setState(() {
         _loadingMore = false;
-        _loadMoreError = error.toString().replaceFirst('Exception: ', '');
+        final failure = ApiFailure.fromError(error);
+        if (failure.canRetainLoadedData) {
+          _loadMoreError = failure;
+        } else {
+          _clearFeed();
+          _error = failure;
+        }
       });
     }
   }
@@ -352,13 +396,11 @@ class _HomeScreenState extends State<HomeScreen> {
       await Supabase.instance.client.auth.signOut();
 
       // AuthGate redirects to the sign-in screen.
-    } on AuthException catch (error) {
+    } on AuthException {
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppStrings.of(context).signOutFailed(error.message)),
-        ),
+        SnackBar(content: Text(AppStrings.of(context).profileSignOutFailed)),
       );
     } catch (_) {
       if (!context.mounted) return;
@@ -397,12 +439,15 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    if (_error != null) {
+    if (_error != null && _requests.isEmpty) {
       return Column(
         children: [
           const Icon(Icons.error_outline, size: 48),
           const SizedBox(height: 12),
-          Text(_error!, textAlign: TextAlign.center),
+          Text(
+            AppStrings.of(context).apiFailureMessage(_error!),
+            textAlign: TextAlign.center,
+          ),
           const SizedBox(height: 12),
           ElevatedButton.icon(
             onPressed: _loadRequests,
@@ -442,6 +487,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Column(
       children: [
+        if (_error != null)
+          RetainedResultsNotice(
+            message: AppStrings.of(context).apiFailureMessage(_error!),
+            onRetry: _loadRequests,
+          ),
         for (final request in _requests) ...[
           RequestCard(request: request, onTap: () => _openRequest(request)),
           const SizedBox(height: 12),
@@ -454,14 +504,17 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
 
         if (_loadMoreError != null) ...[
-          Text(_loadMoreError!, textAlign: TextAlign.center),
-          TextButton(
-            onPressed: _loadMore,
-            child: Text(AppStrings.of(context).retryLoadingMore),
+          RetainedResultsNotice(
+            message: AppStrings.of(context).apiFailureMessage(_loadMoreError!),
+            onRetry: _loadMore,
+            retryLabel: AppStrings.of(context).retryLoadingMore,
           ),
         ],
 
-        if (_hasMore && !_loadingMore && _loadMoreError == null)
+        if (_hasMore &&
+            !_loadingMore &&
+            _error == null &&
+            _loadMoreError == null)
           OutlinedButton.icon(
             onPressed: _loadMore,
             icon: const Icon(Icons.expand_more),
@@ -686,7 +739,9 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<double>(
-                key: ValueKey('request-distance-filter-$_radiusKm'),
+                key: ValueKey(
+                  'request-distance-filter-$_radiusKm-${strings.distanceUnit.name}',
+                ),
                 initialValue: _radiusKm,
                 isExpanded: true,
                 decoration: InputDecoration(

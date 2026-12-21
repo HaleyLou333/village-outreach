@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../core/localization/app_language.dart';
+import '../../../core/network/retained_results_notice.dart';
+import '../../requests/services/request_service.dart';
 import '../models/community_resource.dart';
 import '../services/location_service.dart';
 import '../services/resource_service.dart';
@@ -35,12 +37,14 @@ class _ResourceScreenState extends State<ResourceScreen> {
   List<CommunityResource> _resources = [];
   CommunityResource? _selectedResource;
 
-  bool _loading = true;
+  bool _loading = false;
   bool _locating = false;
   bool _showMap = false;
   bool _hasMore = false;
 
-  String? _error;
+  Object? _error;
+  bool _retryAppend = false;
+  int _nextOffset = 0;
   String? _locationMessage;
   String? _mapError;
 
@@ -49,6 +53,16 @@ class _ResourceScreenState extends State<ResourceScreen> {
   double? _longitude;
 
   int _generation = 0;
+  ({String? area, double? latitude, double? longitude})? _loadedQuery;
+
+  void _clearResources() {
+    _resources = [];
+    _selectedResource = null;
+    _mapController = null;
+    _hasMore = false;
+    _nextOffset = 0;
+    _loadedQuery = null;
+  }
 
   @override
   void initState() {
@@ -66,29 +80,37 @@ class _ResourceScreenState extends State<ResourceScreen> {
   }
 
   Future<void> _loadResources({bool append = false}) async {
+    if (_loading ||
+        _locating ||
+        (append && (!_hasMore || (_error != null && !_retryAppend)))) {
+      return;
+    }
+    final query = (
+      area: _activeArea,
+      latitude: _latitude,
+      longitude: _longitude,
+    );
     final generation = ++_generation;
 
     setState(() {
       _loading = true;
       _error = null;
+      _retryAppend = false;
 
       if (!append) {
-        _mapController = null;
         _mapError = null;
-        _selectedResource = null;
-        _resources = [];
-        _hasMore = false;
+        if (_loadedQuery != query) _clearResources();
       }
     });
 
     try {
       final results = await _repository.getResources(
-        area: _activeArea,
-        latitude: _latitude,
-        longitude: _longitude,
-        radiusKm: _latitude != null ? _nearbyRadiusKm.toDouble() : null,
+        area: query.area,
+        latitude: query.latitude,
+        longitude: query.longitude,
+        radiusKm: query.latitude != null ? _nearbyRadiusKm.toDouble() : null,
         limit: _pageSize,
-        offset: append ? _resources.length : 0,
+        offset: append ? _nextOffset : 0,
       );
 
       if (!mounted || generation != _generation) {
@@ -96,11 +118,19 @@ class _ResourceScreenState extends State<ResourceScreen> {
       }
 
       setState(() {
-        _resources = append ? [..._resources, ...results] : results;
-
+        final ids = append
+            ? _resources.map((item) => item.id).toSet()
+            : <String>{};
+        _resources = [
+          if (append) ..._resources,
+          ...results.where((item) => ids.add(item.id)),
+        ];
+        _loadedQuery = query;
+        _nextOffset = (append ? _nextOffset : 0) + results.length;
         _hasMore = results.length == _pageSize;
-
-        if (_resources.isNotEmpty) {
+        if (!append) {
+          _selectedResource = _resources.isEmpty ? null : _resources.first;
+        } else if (_resources.isNotEmpty) {
           _selectedResource ??= _resources.first;
         }
 
@@ -110,19 +140,25 @@ class _ResourceScreenState extends State<ResourceScreen> {
       if (_showMap) {
         await _centerMap();
       }
-    } catch (_) {
+    } catch (error) {
       if (!mounted || generation != _generation) {
         return;
       }
 
       setState(() {
         _loading = false;
-        _error = AppStrings.of(context).publicLoadError;
+        final retain =
+            ApiFailure.fromError(error).canRetainLoadedData &&
+            _loadedQuery == query;
+        if (!retain) _clearResources();
+        _retryAppend = retain && append;
+        _error = error;
       });
     }
   }
 
   Future<void> _searchByArea() async {
+    if (_loading || _locating) return;
     final area = _areaController.text.trim();
 
     if (area.isEmpty || area.length > 100) {
@@ -143,6 +179,7 @@ class _ResourceScreenState extends State<ResourceScreen> {
   }
 
   Future<void> _useCurrentLocation() async {
+    if (_loading || _locating) return;
     setState(() {
       _locating = true;
       _locationMessage = null;
@@ -302,7 +339,13 @@ class _ResourceScreenState extends State<ResourceScreen> {
         children: [
           const Icon(Icons.error_outline, size: 48),
           const SizedBox(height: 12),
-          Text(_error!, textAlign: TextAlign.center),
+          Text(
+            AppStrings.of(context).apiErrorMessage(
+              _error!,
+              fallback: AppStrings.of(context).publicLoadError,
+            ),
+            textAlign: TextAlign.center,
+          ),
           FilledButton(
             onPressed: () => _loadResources(),
             child: Text(AppStrings.of(context).retry),
@@ -347,6 +390,14 @@ class _ResourceScreenState extends State<ResourceScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_error != null && !_retryAppend)
+          RetainedResultsNotice(
+            message: AppStrings.of(context).apiErrorMessage(
+              _error!,
+              fallback: AppStrings.of(context).publicLoadError,
+            ),
+            onRetry: () => _loadResources(append: _retryAppend),
+          ),
         Text(
           AppStrings.of(context).publicFound(_resources.length),
           style: Theme.of(context).textTheme.titleMedium,
@@ -368,9 +419,12 @@ class _ResourceScreenState extends State<ResourceScreen> {
 
         if (_loading) const Center(child: CircularProgressIndicator()),
 
-        if (_error != null) Text(_error!, textAlign: TextAlign.center),
-
-        if (_hasMore && !_loading)
+        if (_error != null && _retryAppend)
+          RetainedResultsNotice(
+            message: AppStrings.of(context).apiErrorMessage(_error!),
+            onRetry: () => _loadResources(append: true),
+          ),
+        if (_hasMore && !_loading && _error == null)
           OutlinedButton.icon(
             onPressed: () => _loadResources(append: true),
             icon: const Icon(Icons.expand_more),

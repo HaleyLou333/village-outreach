@@ -25,8 +25,8 @@ class _RequestRatingPanelState extends State<RequestRatingPanel> {
   int _selected = 0;
   bool _busy = true;
   bool _restricted = false;
-  bool _failed = false;
-  bool _submitFailed = false;
+  String? _loadError;
+  String? _submitError;
 
   String tr(String en, String es) => AppStrings.of(context).spanish ? es : en;
 
@@ -39,8 +39,8 @@ class _RequestRatingPanelState extends State<RequestRatingPanel> {
   Future<void> _load() async {
     setState(() {
       _busy = true;
-      _failed = false;
-      _submitFailed = false;
+      _loadError = null;
+      _submitError = null;
     });
     try {
       final result = await widget.repository.load(widget.requestId);
@@ -55,7 +55,15 @@ class _RequestRatingPanelState extends State<RequestRatingPanel> {
         _restricted =
             error is RequestApiException &&
             [403, 404, 409].contains(error.statusCode);
-        _failed = !_restricted;
+        _loadError = _restricted
+            ? null
+            : AppStrings.of(context).apiErrorMessage(
+                error,
+                fallback: tr(
+                  'Ratings are unavailable. Please try again.',
+                  'Las calificaciones no están disponibles. Inténtalo de nuevo.',
+                ),
+              );
         _rating = null;
       });
     } finally {
@@ -67,7 +75,7 @@ class _RequestRatingPanelState extends State<RequestRatingPanel> {
     if (_busy || _selected == 0 || _rating?.submittedScore != null) return;
     setState(() {
       _busy = true;
-      _submitFailed = false;
+      _submitError = null;
     });
     try {
       final result = await widget.repository.submit(
@@ -82,7 +90,15 @@ class _RequestRatingPanelState extends State<RequestRatingPanel> {
           [403, 404, 409].contains(error.statusCode)) {
         await _load();
       } else {
-        setState(() => _submitFailed = true);
+        setState(
+          () => _submitError = AppStrings.of(context).apiErrorMessage(
+            error,
+            fallback: tr(
+              'Rating could not be saved. Retry with your selected score.',
+              'No se pudo guardar la calificación. Reintenta con la puntuación seleccionada.',
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -109,13 +125,8 @@ class _RequestRatingPanelState extends State<RequestRatingPanel> {
             ),
             const SizedBox(height: 8),
             if (_busy) const LinearProgressIndicator(),
-            if (_failed) ...[
-              Text(
-                tr(
-                  'Ratings are unavailable. Please try again.',
-                  'Las calificaciones no están disponibles. Inténtalo de nuevo.',
-                ),
-              ),
+            if (_loadError != null) ...[
+              Text(_loadError!),
               TextButton(
                 onPressed: _busy ? null : _load,
                 child: Text(tr('Retry', 'Reintentar')),
@@ -151,17 +162,11 @@ class _RequestRatingPanelState extends State<RequestRatingPanel> {
                     'La calificación recibida solo se muestra cuando ambos participantes envían la suya.',
                   ),
                 ),
-                if (_submitFailed)
-                  Text(
-                    tr(
-                      'Rating could not be saved. Retry with your selected score.',
-                      'No se pudo guardar la calificación. Reintenta con la puntuación seleccionada.',
-                    ),
-                  ),
+                if (_submitError != null) Text(_submitError!),
                 FilledButton(
                   onPressed: _busy || _selected == 0 ? null : _submit,
                   child: Text(
-                    _submitFailed
+                    _submitError != null
                         ? tr('Retry submission', 'Reintentar envío')
                         : tr('Submit rating', 'Enviar calificación'),
                   ),

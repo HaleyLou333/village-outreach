@@ -1,4 +1,8 @@
 import 'package:flutter/widgets.dart';
+
+import '../network/api_failure.dart';
+import '../preferences/distance_preference.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// CCVO-82: Device-local language preference. Never transmits a preference to an API.
@@ -53,9 +57,105 @@ class AppLanguageScope extends InheritedNotifier<AppLanguageController> {
 
 /// Small, explicit string catalog for the initial localized surfaces.
 class AppStrings {
-  AppStrings(this.languageCode);
+  AppStrings(this.languageCode, {this.distanceUnit = DistanceUnit.kilometers});
+  final DistanceUnit distanceUnit;
+  String get distanceUnits =>
+      spanish ? 'Unidades de distancia' : 'Distance units';
+  String get kilometers => spanish ? 'Kilómetros (km)' : 'Kilometers (km)';
+  String get miles => spanish ? 'Millas (mi)' : 'Miles (mi)';
+  String distanceAway(double? km) {
+    if (km == null) return distanceUnavailable;
+    final label = formatDistance(km, distanceUnit);
+    return spanish ? 'A $label' : '$label away';
+  }
+
+  String radiusLabel(int km) =>
+      formatDistance(km.toDouble(), distanceUnit, radius: true);
+  String get emergencyGuidanceTitle => spanish
+      ? 'Si se trata de una emergencia, llame al 911.'
+      : 'If this is an emergency, call 911.';
+  String get emergencyGuidanceBody => spanish
+      ? 'Village Outreach no sustituye a los servicios de emergencia.'
+      : 'Village Outreach cannot replace emergency services.';
+  String get dismissEmergencyGuidance =>
+      spanish ? 'Cerrar aviso de emergencia' : 'Dismiss emergency notice';
+
+  String get requestTemplate =>
+      spanish ? 'Plantilla opcional' : 'Optional template';
+  String get chooseRequestTemplate =>
+      spanish ? 'Elegir una plantilla' : 'Choose a template';
+  String get replaceRequestDraft =>
+      spanish ? '¿Reemplazar la descripción?' : 'Replace description?';
+  String get replaceRequestDraftBody => spanish
+      ? 'La plantilla reemplazará tu descripción actual. Podrás editarla después.'
+      : 'The template will replace your current description. You can edit it afterward.';
+  String get keepRequestDraft => spanish ? 'Conservar borrador' : 'Keep draft';
+  String get applyRequestTemplate =>
+      spanish ? 'Usar plantilla' : 'Use template';
+
   final String languageCode;
   bool get spanish => languageCode == 'es';
+
+  /// CCVO-123: Fixed, localized recovery guidance, never server-supplied text.
+  String apiFailureMessage(ApiFailure failure) => switch (failure) {
+    ApiFailure.connection =>
+      spanish
+          ? 'No se pudo conectar. Revisa tu conexión a internet e inténtalo de nuevo.'
+          : 'Unable to connect. Check your internet connection and try again.',
+    ApiFailure.timeout =>
+      spanish
+          ? 'El servicio tardó demasiado en responder. Inténtalo de nuevo.'
+          : 'The service took too long to respond. Please try again.',
+    ApiFailure.unavailable =>
+      spanish
+          ? 'El servicio no está disponible temporalmente. Inténtalo de nuevo más tarde.'
+          : 'The service is temporarily unavailable. Please try again later.',
+    ApiFailure.rateLimited =>
+      spanish
+          ? 'Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.'
+          : 'Too many requests. Wait a moment and try again.',
+    ApiFailure.unauthenticated =>
+      spanish
+          ? 'Tu sesión ha caducado. Vuelve a iniciar sesión.'
+          : 'Your session has expired. Please sign in again.',
+    ApiFailure.forbidden =>
+      spanish
+          ? 'No tienes permiso para realizar esta acción.'
+          : 'You do not have permission to perform this action.',
+    ApiFailure.notFound =>
+      spanish
+          ? 'No se encontró el elemento solicitado. Actualiza la pantalla.'
+          : 'The requested item could not be found. Refresh the screen.',
+    ApiFailure.conflict =>
+      spanish
+          ? 'La información ha cambiado. Revísala antes de volver a intentarlo.'
+          : 'The information has changed. Review it before trying again.',
+    ApiFailure.invalidInput =>
+      spanish
+          ? 'Revisa la información ingresada e inténtalo de nuevo.'
+          : 'Review the information entered and try again.',
+    ApiFailure.unexpected =>
+      spanish
+          ? 'No se pudo completar la acción. Inténtalo de nuevo.'
+          : 'Unable to complete the action. Please try again.',
+  };
+
+  String get retainedResultsNotice => spanish
+      ? 'Se muestran resultados cargados anteriormente. Es posible que estén desactualizados.'
+      : 'Showing previously loaded results. They may be out of date.';
+
+  String get retainedNotificationsReadOnly => spanish
+      ? 'Actualiza la lista antes de abrir notificaciones.'
+      : 'Refresh the list before opening notifications.';
+
+  /// Use the shared category when known; retain safe feature-specific fallback
+  /// copy for unclassified failures. Never render an exception's raw message.
+  String apiErrorMessage(Object error, {String? fallback}) {
+    final failure = ApiFailure.fromError(error);
+    return failure == ApiFailure.unexpected && fallback != null
+        ? fallback
+        : apiFailureMessage(failure);
+  }
 
   // CCVO-82: Final audit UI copy. Preserve API keys and brand name.
   String get accountCreationDisplayName =>
@@ -111,11 +211,11 @@ class AppStrings {
   String publicShowingArea(String area) =>
       spanish ? 'Mostrando recursos en $area' : 'Showing resources in $area';
   String publicShowingNearby(int radiusKm) => spanish
-      ? 'Mostrando recursos en un radio de $radiusKm km'
-      : 'Showing resources within $radiusKm km';
+      ? 'Mostrando recursos en un radio de ${radiusLabel(radiusKm)}'
+      : 'Showing resources within ${radiusLabel(radiusKm)}';
   String publicEmptyNearby(int radiusKm) => spanish
-      ? 'No se encontraron recursos en un radio de $radiusKm km de tu ubicación.'
-      : 'No resources found within $radiusKm km of your location.';
+      ? 'No se encontraron recursos en un radio de ${radiusLabel(radiusKm)} de tu ubicación.'
+      : 'No resources found within ${radiusLabel(radiusKm)} of your location.';
   String publicBrowseArea(String area) =>
       spanish ? 'Explorar $area' : 'Browse $area';
   String get publicMap => spanish ? 'Mapa' : 'Map';
@@ -292,8 +392,9 @@ class AppStrings {
   String get timeSensitive => spanish ? 'Urgente' : 'Time-sensitive';
   String get distanceFilter =>
       spanish ? 'Filtrar por distancia' : 'Distance filter';
-  String withinKm(int distance) =>
-      spanish ? 'A $distance km o menos' : 'Within $distance km';
+  String withinKm(int distance) => spanish
+      ? 'A ${radiusLabel(distance)} o menos'
+      : 'Within ${radiusLabel(distance)}';
   String get clearAll => spanish ? 'Borrar todo' : 'Clear All';
   String get clearAllFilters =>
       spanish ? 'Borrar todos los filtros' : 'Clear All Filters';
@@ -338,6 +439,40 @@ class AppStrings {
   String get signInFailed => spanish
       ? 'No se pudo iniciar sesión. Inténtalo de nuevo.'
       : 'Unable to sign in. Please try again.';
+  // CCVO-124: Safe authentication feedback, independent of provider messages.
+  String get authInvalidCredentials => spanish
+      ? 'El correo electrónico o la contraseña no son correctos. Inténtalo de nuevo.'
+      : 'The email address or password is incorrect. Please try again.';
+  String get authEmailUnconfirmed => spanish
+      ? 'Confirma tu correo electrónico antes de iniciar sesión. Puedes solicitar otro enlace de confirmación.'
+      : 'Confirm your email before signing in. You can request another confirmation link.';
+  String get authRateLimited => spanish
+      ? 'Demasiados intentos. Espera unos minutos antes de volver a intentarlo.'
+      : 'Too many attempts. Wait a few minutes before trying again.';
+  String get authWeakPassword => spanish
+      ? 'Elige una contraseña más segura. Usa al menos 8 caracteres y evita contraseñas comunes o fáciles de adivinar.'
+      : 'Choose a stronger password. Use at least 8 characters and avoid common or easily guessed passwords.';
+  String get authSamePassword => spanish
+      ? 'Elige una contraseña diferente. Tu contraseña nueva debe ser distinta de la actual.'
+      : 'Choose a different password. Your new password must be different from your current password.';
+  String get authResetExpired => spanish
+      ? 'Tu sesión de restablecimiento ha caducado. Solicita otro correo de restablecimiento abajo y abre el enlace más reciente en este dispositivo.'
+      : 'Your reset session has expired. Request a new reset email below and open the newest link on this device.';
+  String get authPasswordUpdateFailed => spanish
+      ? 'No se pudo actualizar tu contraseña. Revisa tu conexión e inténtalo de nuevo, o solicita otro correo si el enlace ha caducado.'
+      : 'Unable to update your password. Check your connection and try again, or request a new reset email if the link expired.';
+  String get authEmailRateLimited => spanish
+      ? 'Demasiadas solicitudes de correo. Espera unos minutos antes de intentarlo de nuevo. Revisa tu bandeja de entrada y la carpeta de spam para encontrar el correo más reciente.'
+      : 'Too many email requests. Wait a few minutes before trying again. Check your inbox and spam folder for the newest email.';
+  String get authEmailRequestFailed => spanish
+      ? 'No se pudo solicitar el correo. Revisa tu conexión e inténtalo de nuevo. Si recibes un correo, usa solo el enlace más reciente.'
+      : 'Unable to request the email. Check your connection and try again. If an email arrives, use only its newest link.';
+  String get authLinkFailed => spanish
+      ? 'No se pudo usar este enlace. Es posible que haya caducado o que ya se haya utilizado. Solicita otro correo y ábrelo de inmediato en este dispositivo.'
+      : 'This email link could not be used. It may have expired or already been used. Request a new email and open it immediately on this device.';
+  String get authRefreshFailed => spanish
+      ? 'No se pudo renovar tu sesión. Revisa tu conexión e inténtalo de nuevo.'
+      : 'Unable to refresh your session. Check your connection and try again.';
   String get createAccount => spanish ? 'Crear cuenta' : 'Create Account';
   String get joinVillage =>
       spanish ? 'Únete a Village Outreach' : 'Join Village Outreach';
@@ -569,8 +704,8 @@ class AppStrings {
   String get requestPhotos =>
       spanish ? 'Fotos de la solicitud' : 'Request Photos';
   String get photoOptionalHint => spanish
-      ? 'Opcional. Tu solicitud seguirá disponible si falla la carga de una foto.'
-      : 'Optional. Your request remains available if a photo fails.';
+      ? 'Opcional. Evita incluir rostros, documentos, direcciones o información privada. Tu solicitud seguirá disponible si falla la carga de una foto.'
+      : 'Optional. Avoid including faces, documents, addresses or private information. Your request remains available if a photo fails.';
   String get choosePhoto => spanish ? 'Elegir foto' : 'Choose photo';
   String get photoPreviewUnavailable =>
       spanish ? 'Vista previa no disponible' : 'Preview unavailable';
@@ -611,7 +746,7 @@ class AppStrings {
     if (message == 'Private photo viewing is not available yet.') {
       return photoViewingUnavailable;
     }
-    return spanish ? photoOperationFailed : message;
+    return apiErrorMessage(error, fallback: photoOperationFailed);
   }
 
   // CCVO-82: Notification inbox display strings (API values remain unchanged).
@@ -837,6 +972,8 @@ class AppStrings {
   String get profileUploadPhoto => spanish ? 'Subir foto' : 'Upload photo';
   String get profileChangePhoto => spanish ? 'Cambiar foto' : 'Change photo';
   String get profileRemovePhoto => spanish ? 'Quitar foto' : 'Remove photo';
+  String get profilePhotoLoading =>
+      spanish ? 'Cargando foto del perfil…' : 'Loading profile photo…';
   String get profilePhotoHint => spanish
       ? 'Tu foto aparece en tu perfil de miembro en las ofertas y los chats.'
       : 'Your photo appears on your member card in offers and chats.';
@@ -1002,7 +1139,77 @@ class AppStrings {
   String get guideBrowseTooltip =>
       spanish ? 'Explorar guías de recursos' : 'Browse resource guides';
 
+  // CCVO-114: Onboarding walkthrough.
+  String get onboardingReplay =>
+      spanish ? 'Ver tutorial de la aplicación' : 'View App Tutorial';
+  String get onboardingReplayHint => spanish
+      ? 'Vuelve a explorar las funciones y recomendaciones de seguridad.'
+      : 'Revisit app features and safety guidance.';
+  String get onboardingTitle => spanish ? 'Introducción' : 'Getting started';
+  String get onboardingSkip => spanish ? 'Omitir' : 'Skip';
+  String get onboardingNext => spanish ? 'Siguiente' : 'Next';
+  String get onboardingBack => spanish ? 'Atrás' : 'Back';
+  String get onboardingStart => spanish ? 'Comenzar' : 'Get Started';
+  String onboardingProgress(int current, int total) =>
+      spanish ? 'Paso $current de $total' : 'Step $current of $total';
+  List<(String, String)> get onboardingPages => spanish
+      ? const [
+          (
+            'Bienvenido a Village Outreach',
+            'Vecinos ayudando a vecinos. Encuentra apoyo y fortalece tu comunidad.',
+          ),
+          (
+            'Solicita ayuda',
+            'Crea una solicitud, describe lo que necesitas y revisa los detalles antes de publicarla.',
+          ),
+          (
+            'Ayuda a tus vecinos',
+            'Explora solicitudes cercanas, usa los filtros y ofrece ayuda cuando puedas.',
+          ),
+          (
+            'Descubre recursos comunitarios',
+            'Explora organizaciones locales y guías de recursos para encontrar apoyo.',
+          ),
+          (
+            'Mantente en contacto',
+            'Consulta tus notificaciones, comunícate con otros usuarios, coordina horarios de ayuda y consulta los indicadores de participación comunitaria.',
+          ),
+          (
+            'Protege tu seguridad',
+            'Evita compartir información personal en solicitudes públicas. Acuerda encuentros seguros y reporta conductas preocupantes. Si es una emergencia, llama al 911. Village Outreach no sustituye a los servicios de emergencia.',
+          ),
+        ]
+      : const [
+          (
+            'Welcome to Village Outreach',
+            'Neighbors helping neighbors. Find support and help strengthen your community.',
+          ),
+          (
+            'Request Assistance',
+            'Create a request, describe what you need, and review the details before publishing.',
+          ),
+          (
+            'Help Your Neighbors',
+            'Browse nearby requests, use filters, and offer assistance when you are able.',
+          ),
+          (
+            'Discover Community Resources',
+            'Explore local organizations and resource guides to find support.',
+          ),
+          (
+            'Stay Connected',
+            'Check notifications, communicate with other users, coordinate assistance schedules, and view community participation indicators.',
+          ),
+          (
+            'Stay Safe',
+            'Avoid sharing personal information in public requests. Arrange safe meetings and report concerning behavior. If this is an emergency, call 911. Village Outreach is not a substitute for emergency services.',
+          ),
+        ];
+
   static AppStrings of(BuildContext context) => AppStrings(
     AppLanguageScope.maybeOf(context)?.locale.languageCode ?? 'en',
+    distanceUnit:
+        DistancePreferenceScope.maybeOf(context)?.unit ??
+        DistanceUnit.kilometers,
   );
 }

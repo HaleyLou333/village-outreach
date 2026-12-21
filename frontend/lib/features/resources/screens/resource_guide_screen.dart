@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/localization/app_language.dart';
+import '../../../core/network/retained_results_notice.dart';
+import '../../requests/services/request_service.dart';
 
 import 'package:url_launcher/url_launcher.dart';
 
@@ -23,8 +25,18 @@ class _ResourceGuideScreenState extends State<ResourceGuideScreen> {
   List<ResourceGuide> _guides = [];
   bool _loading = false;
   bool _hasMore = false;
-  String? _error;
+  Object? _error;
+  bool _retryMore = false;
+  int _nextOffset = 0;
   int _generation = 0;
+  ({String area, String category})? _loadedQuery;
+
+  void _clearGuides() {
+    _guides = [];
+    _hasMore = false;
+    _nextOffset = 0;
+    _loadedQuery = null;
+  }
 
   @override
   void initState() {
@@ -33,39 +45,53 @@ class _ResourceGuideScreenState extends State<ResourceGuideScreen> {
     _load();
   }
 
-  Future<void> _search() {
+  Future<void> _search() async {
+    if (_loading) return;
     _appliedArea = _area.text.trim();
     _appliedCategory = _category.text.trim().toLowerCase();
-    return _load();
+    await _load();
   }
 
   Future<void> _load({bool more = false}) async {
+    if (_loading || (more && (!_hasMore || (_error != null && !_retryMore)))) {
+      return;
+    }
+    final query = (area: _appliedArea, category: _appliedCategory);
     final generation = ++_generation;
     setState(() {
       _loading = true;
       _error = null;
-      if (!more) {
-        _guides = [];
-        _hasMore = false;
-      }
+      _retryMore = false;
+      if (!more && _loadedQuery != query) _clearGuides();
     });
     try {
       final guides = await _repository.list(
-        area: _appliedArea,
-        category: _appliedCategory,
-        offset: more ? _guides.length : 0,
+        area: query.area,
+        category: query.category,
+        offset: more ? _nextOffset : 0,
       );
       if (!mounted || generation != _generation) return;
       setState(() {
-        _guides = more ? [..._guides, ...guides] : guides;
+        final ids = more ? _guides.map((item) => item.id).toSet() : <String>{};
+        _guides = [
+          if (more) ..._guides,
+          ...guides.where((item) => ids.add(item.id)),
+        ];
+        _loadedQuery = query;
+        _nextOffset = (more ? _nextOffset : 0) + guides.length;
         _hasMore = guides.length == 20;
         _loading = false;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted || generation != _generation) return;
       setState(() {
         _loading = false;
-        _error = AppStrings.of(context).guideLoadError;
+        final retain =
+            ApiFailure.fromError(error).canRetainLoadedData &&
+            _loadedQuery == query;
+        if (!retain) _clearGuides();
+        _retryMore = retain && more;
+        _error = error;
       });
     }
   }
@@ -116,13 +142,21 @@ class _ResourceGuideScreenState extends State<ResourceGuideScreen> {
                 child: CircularProgressIndicator(),
               ),
             ),
-          if (_error != null) ...[
+          if (_error != null && _guides.isNotEmpty && !_retryMore)
+            RetainedResultsNotice(
+              message: AppStrings.of(context).apiErrorMessage(_error!),
+              onRetry: () => _load(more: _retryMore),
+            ),
+          if (_error != null && _guides.isEmpty) ...[
             Text(
-              _error!,
+              AppStrings.of(context).apiErrorMessage(
+                _error!,
+                fallback: AppStrings.of(context).guideLoadError,
+              ),
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
             OutlinedButton(
-              onPressed: () => _load(more: _guides.isNotEmpty),
+              onPressed: () => _load(),
               child: Text(AppStrings.of(context).guideRetry),
             ),
           ],
@@ -154,6 +188,11 @@ class _ResourceGuideScreenState extends State<ResourceGuideScreen> {
                 ),
               ),
             ),
+          if (_error != null && _retryMore && _guides.isNotEmpty)
+            RetainedResultsNotice(
+              message: AppStrings.of(context).apiErrorMessage(_error!),
+              onRetry: () => _load(more: true),
+            ),
           if (_hasMore && !_loading && _error == null)
             OutlinedButton(
               onPressed: () => _load(more: true),
@@ -182,15 +221,15 @@ class ResourceGuideDetailScreen extends StatefulWidget {
 }
 
 class _ResourceGuideDetailScreenState extends State<ResourceGuideDetailScreen> {
-  late Future<ResourceGuide?> _future;
+  late Future<({ResourceGuide? guide, Object? error})> _future;
 
   // Convert repository failures into an explicit unavailable result.
   // This also prevents asynchronous failures from escaping the widget test zone.
-  Future<ResourceGuide?> _fetchDetail() async {
+  Future<({ResourceGuide? guide, Object? error})> _fetchDetail() async {
     try {
-      return await widget.repository.detail(widget.id);
-    } catch (_) {
-      return null;
+      return (guide: await widget.repository.detail(widget.id), error: null);
+    } catch (error) {
+      return (guide: null, error: error);
     }
   }
 
@@ -228,20 +267,27 @@ class _ResourceGuideDetailScreenState extends State<ResourceGuideDetailScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(AppStrings.of(context).guideDetailTitle)),
     body: SafeArea(
-      child: FutureBuilder<ResourceGuide?>(
+      child: FutureBuilder<({ResourceGuide? guide, Object? error})>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (snapshot.hasError || !snapshot.hasData) {
+          if (snapshot.hasError || snapshot.data?.guide == null) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(AppStrings.of(context).guideUnavailable),
+                    Text(
+                      AppStrings.of(context).apiErrorMessage(
+                        snapshot.data?.error ??
+                            snapshot.error ??
+                            StateError('Guide unavailable'),
+                        fallback: AppStrings.of(context).guideUnavailable,
+                      ),
+                    ),
                     const SizedBox(height: 12),
                     OutlinedButton(
                       onPressed: () => setState(() {
@@ -254,7 +300,7 @@ class _ResourceGuideDetailScreenState extends State<ResourceGuideDetailScreen> {
               ),
             );
           }
-          final guide = snapshot.data!;
+          final guide = snapshot.data!.guide!;
           return ListView(
             padding: const EdgeInsets.all(20),
             children: [

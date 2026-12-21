@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -6,10 +5,20 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/localization/app_language.dart';
+import '../../core/network/api_failure.dart';
+import '../../core/network/single_flight.dart';
+import '../../core/widgets/avatar_image.dart';
+import '../../core/preferences/distance_preference.dart';
+import '../onboarding/onboarding_screen.dart';
 import 'profile_service.dart';
 import 'participation_indicator.dart';
 import 'user_profile.dart';
 import 'volunteer_progress_card.dart';
+
+class _PhotoValidationException implements Exception {
+  const _PhotoValidationException({required this.tooLarge});
+  final bool tooLarge;
+}
 
 class ProfileScreen extends StatefulWidget {
   // Optional dependencies for automated testing.
@@ -32,12 +41,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<VolunteerProgress?>? _volunteerProgress;
   String? _featuredBadge;
   Uint8List? _photo;
+  bool _loadingPhoto = false;
+  final _profileFlight = SingleFlight<void>();
+  final _participationFlights = <String, SingleFlight<int>>{};
+  bool _refreshing = false;
   bool _updatingPhoto = false;
   int _photoGeneration = 0;
   static const _maxPhotoBytes = 256 * 1024;
 
   Future<void> _loadPhoto(String userId) async {
     final generation = ++_photoGeneration;
+    setState(() => _loadingPhoto = true);
     try {
       final photo = await _service.getPhoto();
       if (!mounted ||
@@ -48,8 +62,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
       setState(() => _photo = photo);
     } catch (_) {
       // The photo can be retried separately from other profile settings.
+    } finally {
+      if (mounted && _profile?.id == userId && generation == _photoGeneration) {
+        setState(() => _loadingPhoto = false);
+      }
     }
   }
+
+  Future<int> _loadParticipation(String userId) => _participationFlights
+      .putIfAbsent(userId, () => SingleFlight<int>())
+      .run(() => _service.getParticipation(userId));
 
   Future<void> _updatePhoto({required bool remove}) async {
     final userId = _profile?.id;
@@ -70,19 +92,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (picked == null || !mounted || _profile?.id != userId) return;
         if (await picked.length() > _maxPhotoBytes) {
           if (!mounted || _profile?.id != userId) return;
-          throw FormatException(AppStrings.of(context).profileSmallerPhoto);
+          throw const _PhotoValidationException(tooLarge: true);
         }
         final bytes = await picked.readAsBytes();
         if (bytes.isEmpty || bytes.length > _maxPhotoBytes) {
           if (!mounted || _profile?.id != userId) return;
-          throw FormatException(AppStrings.of(context).profileSupportedPhoto);
+          throw const _PhotoValidationException(tooLarge: false);
         }
         if (!mounted || _profile?.id != userId) return;
         photo = await _service.uploadPhoto(bytes);
       }
       if (!mounted || _profile?.id != userId) return;
       ++_photoGeneration;
-      setState(() => _photo = photo);
+      setState(() {
+        _photo = photo;
+        _loadingPhoto = false;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -96,11 +121,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (mounted && _profile?.id == userId) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              error is FormatException
-                  ? error.message
-                  : AppStrings.of(context).profilePhotoUpdateFailed,
-            ),
+            content: Text(switch (error) {
+              _PhotoValidationException(tooLarge: true) => AppStrings.of(
+                context,
+              ).profileSmallerPhoto,
+              _PhotoValidationException() => AppStrings.of(
+                context,
+              ).profileSupportedPhoto,
+              _ => AppStrings.of(context).apiErrorMessage(
+                error,
+                fallback: AppStrings.of(context).profilePhotoUpdateFailed,
+              ),
+            }),
           ),
         );
       }
@@ -127,11 +159,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   /// Retrieves the authenticated user's profile.
-  Future<void> _loadProfile() async {
+  Future<void> _loadProfile() {
     // Prevent refresh from overwriting unsaved changes.
-    if (_editing || _saving || _signingOut || _updatingPhoto) return;
+    if (!mounted || _editing || _saving || _signingOut || _updatingPhoto) {
+      return Future<void>.value();
+    }
+    return _profileFlight.run(_fetchProfile);
+  }
 
+  Future<void> _fetchProfile() async {
     setState(() {
+      _refreshing = true;
       _loading = true;
       _error = null;
     });
@@ -141,32 +179,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       if (!mounted) return;
 
+      final volunteerProgress = _service
+          .getVolunteerProgress()
+          .then<VolunteerProgress?>(
+            (progress) => progress,
+            onError: (Object _) => null,
+          );
       setState(() {
         if (_profile?.id != profile.id) {
           _featuredBadge = null;
           _photo = null;
         }
         _profile = profile;
-        _volunteerProgress = _service
-            .getVolunteerProgress()
-            .then<VolunteerProgress?>(
-              (progress) => progress,
-              onError: (Object _) => null,
-            );
+        _volunteerProgress = volunteerProgress;
+        _loading = false;
         _nameController.text = profile.displayName;
         _editing = false;
       });
-      unawaited(_loadPhoto(profile.id));
+      // The core profile remains usable while optional reads finish, but a
+      // repeated refresh joins this operation rather than fetching them again.
+      await Future.wait<void>([
+        _loadPhoto(profile.id),
+        volunteerProgress.then<void>((_) {}),
+      ]);
     } catch (error) {
       if (!mounted) return;
 
       setState(() {
-        _error = error.toString();
+        _error = AppStrings.of(context).apiErrorMessage(
+          error,
+          fallback: AppStrings.of(context).profileLoadFailed,
+        );
+        if (error is RequestApiException &&
+            [401, 403, 404].contains(error.statusCode)) {
+          ++_photoGeneration;
+          _profile = null;
+          _photo = null;
+          _loadingPhoto = false;
+          _volunteerProgress = null;
+          _featuredBadge = null;
+          _nameController.clear();
+        }
       });
     } finally {
       if (mounted) {
         setState(() {
           _loading = false;
+          _refreshing = false;
         });
       }
     }
@@ -210,7 +269,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       // Preserve the entered display name after a failure.
       setState(() {
-        _error = error.toString();
+        _error = AppStrings.of(context).apiErrorMessage(error);
       });
     } finally {
       if (mounted) {
@@ -339,7 +398,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               tooltip: strings.refreshProfile,
               onPressed:
-                  _loading ||
+                  _refreshing ||
+                      _loading ||
                       _saving ||
                       _editing ||
                       _signingOut ||
@@ -391,7 +451,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     radius: 42,
                                     foregroundImage: _photo == null
                                         ? null
-                                        : MemoryImage(_photo!),
+                                        : avatarImage(
+                                            _photo!,
+                                            radius: 42,
+                                            devicePixelRatio:
+                                                MediaQuery.devicePixelRatioOf(
+                                                  context,
+                                                ),
+                                          ),
                                     onForegroundImageError: _photo == null
                                         ? null
                                         : (_, _) {},
@@ -421,6 +488,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         );
                       },
                     ),
+                    if (profile != null && _loadingPhoto)
+                      Text(
+                        strings.profilePhotoLoading,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall,
+                      ),
                     if (profile != null)
                       Wrap(
                         alignment: WrapAlignment.center,
@@ -543,7 +616,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       ParticipationIndicator(
                         key: ValueKey('participation-${profile.id}'),
-                        load: () => _service.getParticipation(profile.id),
+                        load: () => _loadParticipation(profile.id),
                       ),
                       FutureBuilder<VolunteerProgress?>(
                         future: _volunteerProgress,
@@ -652,6 +725,64 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         if (code != null) {
                           AppLanguageScope.maybeOf(context)?.select(code);
                         }
+                      },
+                    ),
+                    const SizedBox(height: 24),
+                    const Divider(),
+                    const SizedBox(height: 16),
+
+                    if (DistancePreferenceScope.maybeOf(context) != null) ...[
+                      DropdownButtonFormField<DistanceUnit>(
+                        key: ValueKey(
+                          'distance-unit-${strings.distanceUnit.name}',
+                        ),
+                        initialValue: strings.distanceUnit,
+                        decoration: InputDecoration(
+                          labelText: strings.distanceUnits,
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: DistanceUnit.kilometers,
+                            child: Text(strings.kilometers),
+                          ),
+                          DropdownMenuItem(
+                            value: DistanceUnit.miles,
+                            child: Text(strings.miles),
+                          ),
+                        ],
+                        onChanged: (unit) {
+                          if (unit != null) {
+                            DistancePreferenceScope.maybeOf(context)
+                                ?.select(unit);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 24),
+                      const Divider(),
+                      const SizedBox(height: 16),
+                    ],
+                    ListTile(
+                      key: const Key('view-app-tutorial'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.school_outlined),
+                      title: Text(strings.onboardingReplay),
+                      subtitle: Text(strings.onboardingReplayHint),
+                      trailing: const Icon(Icons.chevron_right),
+                      enabled:
+                          !_saving &&
+                          !_signingOut &&
+                          !_updatingPhoto &&
+                          !_editing,
+                      onTap: () {
+                        Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (routeContext) => OnboardingScreen(
+                              allowRoutePop: true,
+                              onFinished: () =>
+                                  Navigator.of(routeContext).pop(),
+                            ),
+                          ),
+                        );
                       },
                     ),
                     const SizedBox(height: 24),

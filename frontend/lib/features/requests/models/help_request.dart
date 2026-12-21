@@ -70,11 +70,4 @@ class HelpRequest {
     'canceled' => 'Canceled',
     _ => status,
   };
-
-  String get distanceLabel {
-    if (distanceKm == null) return 'Distance unavailable';
-
-    final miles = distanceKm! * 0.621371;
-    return '${miles.toStringAsFixed(1)} mi away';
-  }
 }

@@ -1,5 +1,4 @@
 import 'package:geolocator/geolocator.dart';
-import 'package:flutter/foundation.dart';
 
 /// CCVO-69: Possible outcomes of a location request.
 enum ResourceLocationStatus {
@@ -61,11 +60,7 @@ class LocationService implements ResourceLocationRepository {
   @override
   Future<ResourceLocationResult> getCurrentLocation() async {
     try {
-      debugPrint('CCVO-69: Checking location services...');
-
       final enabled = await Geolocator.isLocationServiceEnabled();
-
-      debugPrint('CCVO-69: Location enabled: $enabled');
 
       if (!enabled) {
         return const ResourceLocationResult(
@@ -75,13 +70,9 @@ class LocationService implements ResourceLocationRepository {
 
       var permission = await Geolocator.checkPermission();
 
-      debugPrint('CCVO-69: Initial permission: $permission');
-
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-
-      debugPrint('CCVO-69: Final permission: $permission');
 
       if (permission == LocationPermission.denied) {
         return const ResourceLocationResult(
@@ -102,8 +93,6 @@ class LocationService implements ResourceLocationRepository {
         );
       }
 
-      debugPrint('CCVO-69: Requesting GPS position...');
-
       final position = await Geolocator.getCurrentPosition(
         locationSettings: AndroidSettings(
           accuracy: LocationAccuracy.high,
@@ -112,17 +101,12 @@ class LocationService implements ResourceLocationRepository {
         ),
       );
 
-      debugPrint('CCVO-69: GPS position acquired.');
-
       return ResourceLocationResult(
         status: ResourceLocationStatus.available,
         latitude: position.latitude,
         longitude: position.longitude,
       );
-    } catch (error, stackTrace) {
-      debugPrint('CCVO-69: Location error: $error');
-      debugPrintStack(stackTrace: stackTrace);
-
+    } catch (_) {
       return const ResourceLocationResult(
         status: ResourceLocationStatus.unavailable,
       );

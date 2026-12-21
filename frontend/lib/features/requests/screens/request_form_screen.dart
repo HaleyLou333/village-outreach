@@ -4,6 +4,8 @@ import 'package:uuid/uuid.dart';
 import '../../../core/accessibility/reviewed_voice_input.dart';
 import '../../../core/localization/app_language.dart';
 import '../models/help_request.dart';
+import '../widgets/emergency_guidance.dart';
+import '../widgets/request_templates.dart';
 import '../services/request_service.dart';
 import '../suggestions/ai_suggestions.dart';
 import '../suggestions/ai_suggestion_panel.dart';
@@ -69,7 +71,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
   late final List<RequestArea> _availableAreas;
 
   bool _saving = false;
-  String? _error;
+  ApiFailure? _error;
 
   String? _pendingKey;
   Map<String, dynamic>? _pendingPayload;
@@ -248,17 +250,11 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
       if (!mounted) return;
 
       Navigator.of(context).pop(result);
-    } on RequestApiException catch (error) {
+    } catch (error) {
       if (!mounted) return;
 
       setState(() {
-        _error = error.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-
-      setState(() {
-        _error = AppStrings.of(context).saveRequestError;
+        _error = ApiFailure.fromError(error);
       });
     } finally {
       if (mounted) {
@@ -339,6 +335,14 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
 
               const SizedBox(height: 24),
 
+              if (!_isEditing)
+                RequestTemplatePicker(
+                  key: ValueKey(_category),
+                  category: _category,
+                  description: _descriptionController,
+                  enabled: !_saving,
+                ),
+
               TextFormField(
                 controller: _descriptionController,
                 enabled: !_saving,
@@ -357,6 +361,11 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
               ),
 
               const SizedBox(height: 12),
+              EmergencyGuidance(
+                title: _titleController,
+                description: _descriptionController,
+              ),
+
               ReviewedVoiceInput(
                 enabled: !_saving,
                 onAccepted: (transcript) {
@@ -470,7 +479,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
               if (_error != null) ...[
                 const SizedBox(height: 24),
                 Text(
-                  _error!,
+                  strings.apiFailureMessage(_error!),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ],

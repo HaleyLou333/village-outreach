@@ -25,7 +25,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   late final _auth = widget.authService ?? AuthService();
   bool _saving = false;
   bool _saved = false;
-  String? _error;
+  AuthIssue? _error;
 
   Future<void> _save() async {
     if (_saving || !_form.currentState!.validate()) return;
@@ -43,7 +43,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = passwordUpdateError(error));
+        setState(() => _error = AuthIssue.fromError(error));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -123,7 +123,11 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                             const SizedBox(height: 16),
                             AuthFeedback(
                               title: strings.passwordNotUpdated,
-                              message: _error!,
+                              message: authIssueMessage(
+                                _error!,
+                                AuthAction.updatePassword,
+                                strings,
+                              ),
                               error: true,
                             ),
                           ],
