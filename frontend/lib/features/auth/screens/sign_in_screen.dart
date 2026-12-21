@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../../core/localization/app_language.dart';
 
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'create_account_screen.dart';
 import 'email_action_screen.dart';
 import '../auth_service.dart';
-import '../auth_feedback.dart';
 
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key, this.authService});
@@ -23,7 +24,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   bool _loading = false;
   bool _hidePassword = true;
-  AuthIssue? _error;
+  String? _error;
 
   @override
   void dispose() {
@@ -43,9 +44,13 @@ class _SignInScreenState extends State<SignInScreen> {
     try {
       await _auth.signIn(_emailController.text, _passwordController.text);
       // AuthGate handles navigation after the session changes.
-    } catch (error) {
+    } on AuthException catch (e) {
       if (mounted) {
-        setState(() => _error = AuthIssue.fromError(error));
+        setState(() => _error = e.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = AppStrings.of(context).signInFailed);
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -126,13 +131,10 @@ class _SignInScreenState extends State<SignInScreen> {
                     ),
                     if (_error != null) ...[
                       const SizedBox(height: 16),
-                      Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          authIssueMessage(_error!, AuthAction.signIn, strings),
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
+                      Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
                         ),
                       ),
                     ],

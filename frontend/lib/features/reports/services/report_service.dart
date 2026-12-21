@@ -81,13 +81,7 @@ class ReportService implements ReportRepository {
         _ => error.message,
       };
 
-      throw RequestApiException(
-        message,
-        statusCode: error.statusCode,
-        code: error.code,
-        fields: error.fields,
-        kind: error.failure,
-      );
+      throw RequestApiException(message, statusCode: error.statusCode);
     }
   }
 

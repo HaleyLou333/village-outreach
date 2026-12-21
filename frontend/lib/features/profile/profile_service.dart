@@ -5,13 +5,17 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../core/network/api_failure.dart';
 import 'user_profile.dart';
 import 'participation_indicator.dart';
 
-class ProfileException extends RequestApiException {
-  const ProfileException(super.message, [int? statusCode, ApiFailure? kind])
-    : super(statusCode: statusCode, kind: kind);
+class ProfileException implements Exception {
+  final String message;
+  final int? statusCode;
+
+  const ProfileException(this.message, [this.statusCode]);
+
+  @override
+  String toString() => message;
 }
 
 class ProfileService {
@@ -121,84 +125,67 @@ class ProfileService {
     Map<String, dynamic>? body,
   }) async {
     if (baseUrl.isEmpty) {
-      throw const ProfileException('The service is not configured.');
+      throw const ProfileException('API_BASE_URL is not configured.');
     }
 
-    final initialSession = _supabase.auth.currentSession;
+    var session = _supabase.auth.currentSession;
 
-    if (initialSession == null) {
+    if (session == null) {
       throw const ProfileException(
         'You must sign in to access your profile.',
         401,
       );
     }
 
-    Session session = initialSession;
-    final accountId = session.user.id;
-    // Refresh before expiry, or at most once following a rejected API token.
+    // Supabase normally refreshes sessions automatically.
+    // Refresh explicitly if the access token is near expiry.
     final expiresAt = session.expiresAt;
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
     if (expiresAt != null && expiresAt <= now + 60) {
-      session = await _refreshSession(accountId);
-    }
-
-    var response = await _request(method, path, session.accessToken, body);
-    _verifyAccount(accountId);
-    if (response.statusCode == 401) {
-      final refreshed = await _refreshSession(accountId);
-      // Do not catch a second transport failure as an expired session.
-      response = await _request(method, path, refreshed.accessToken, body);
-      _verifyAccount(accountId);
-    }
-    return response;
-  }
-
-  void _verifyAccount(String accountId) {
-    if (_supabase.auth.currentSession?.user.id != accountId) {
-      throw const ProfileException(
-        'Your session expired. Please sign in again.',
-        401,
-      );
-    }
-  }
-
-  Future<Session> _refreshSession(String accountId) async {
-    _verifyAccount(accountId);
-    try {
-      final refreshed = await _supabase.auth.refreshSession().timeout(
-        requestTimeout,
-      );
-      final session = refreshed.session;
-      _verifyAccount(accountId);
-      if (session == null ||
-          session.user.id != accountId ||
-          session.accessToken.isEmpty) {
+      try {
+        final refreshed = await _supabase.auth.refreshSession();
+        session = refreshed.session;
+      } catch (_) {
         throw const ProfileException(
           'Your session expired. Please sign in again.',
           401,
         );
       }
-      return session;
-    } on TimeoutException {
-      throw const ProfileException(
-        'The service took too long to respond.',
-        null,
-        ApiFailure.timeout,
-      );
-    } on http.ClientException {
-      throw const ProfileException(
-        'Unable to connect to the service.',
-        null,
-        ApiFailure.connection,
-      );
-    } on ProfileException {
-      rethrow;
-    } catch (_) {
+    }
+
+    if (session == null) {
       throw const ProfileException(
         'Your session expired. Please sign in again.',
         401,
       );
     }
+
+    var response = await _request(method, path, session.accessToken, body);
+
+    // Retry once after refreshing a rejected access token.
+    if (response.statusCode == 401) {
+      try {
+        final refreshed = await _supabase.auth.refreshSession();
+        final newSession = refreshed.session;
+
+        if (newSession == null) {
+          throw const ProfileException(
+            'Your session expired. Please sign in again.',
+            401,
+          );
+        }
+
+        response = await _request(method, path, newSession.accessToken, body);
+      } catch (_) {
+        throw const ProfileException(
+          'Your session expired. Please sign in again.',
+          401,
+        );
+      }
+    }
+
+    return response;
   }
 
   Future<http.Response> _request(
@@ -226,17 +213,11 @@ class ProfileService {
     } on TimeoutException {
       throw const ProfileException(
         'The profile request timed out. Please try again.',
-        null,
-        ApiFailure.timeout,
-      );
-    } on http.ClientException {
-      throw const ProfileException(
-        'Unable to connect to the service.',
-        null,
-        ApiFailure.connection,
       );
     } catch (_) {
-      throw const ProfileException('Unable to complete the profile operation.');
+      throw const ProfileException(
+        'Unable to reach the profile server. Check that FastAPI is running.',
+      );
     }
   }
 

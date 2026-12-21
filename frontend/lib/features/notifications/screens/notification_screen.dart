@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../../auth/auth_service.dart';
 import '../../../core/localization/app_language.dart';
-import '../../../core/network/retained_results_notice.dart';
 import '../../requests/screens/request_detail_screen.dart';
 import '../../requests/services/request_service.dart';
 import '../models/app_notification.dart';
@@ -50,13 +49,12 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
   String? _currentUserId;
 
-  int _nextOffset = 0;
-  bool _loading = false;
+  bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
 
-  Object? _error;
-  Object? _loadMoreError;
+  String? _error;
+  String? _loadMoreError;
   String? _actionError;
 
   // Invalidates requests started under previous sessions.
@@ -110,7 +108,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
     _accountGeneration++;
 
     setState(() {
-      _clearNotifications();
+      _notifications.clear();
       _processingIds.clear();
 
       _loading = false;
@@ -155,26 +153,17 @@ class _NotificationScreenState extends State<NotificationScreen> {
     super.dispose();
   }
 
-  void _clearNotifications() {
-    _notifications.clear();
-    _nextOffset = 0;
-    _hasMore = false;
-  }
-
-  Future<void> _refresh({bool afterAction = false}) async {
+  Future<void> _refresh() async {
     final userId = _currentUserId;
 
-    if (userId == null ||
-        _loading ||
-        (!afterAction && _processingIds.isNotEmpty)) {
-      return;
-    }
+    if (userId == null) return;
 
     final generation = ++_generation;
 
     setState(() {
       _loading = true;
       _loadingMore = false;
+      _hasMore = true;
 
       _error = null;
       _loadMoreError = null;
@@ -192,37 +181,27 @@ class _NotificationScreenState extends State<NotificationScreen> {
       }
 
       setState(() {
-        final ids = <String>{};
         _notifications
           ..clear()
-          ..addAll(results.where((item) => ids.add(item.id)));
+          ..addAll(results);
 
-        _nextOffset = results.length;
         _hasMore = results.length == _pageSize;
         _loading = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (!_isCurrentOperation(generation, userId)) {
         return;
       }
 
       setState(() {
         _loading = false;
-        if (!ApiFailure.fromError(error).canRetainLoadedData) {
-          _clearNotifications();
-        }
-        _error = error;
+        _error = AppStrings.of(context).notificationsLoadFailed;
       });
     }
   }
 
   Future<void> _loadMore() async {
-    if (_currentUserId == null ||
-        _loading ||
-        _loadingMore ||
-        !_hasMore ||
-        _error != null ||
-        _processingIds.isNotEmpty) {
+    if (_currentUserId == null || _loading || _loadingMore || !_hasMore) {
       return;
     }
 
@@ -237,7 +216,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
     try {
       final results = await _repository.getNotifications(
         limit: _pageSize,
-        offset: _nextOffset,
+        offset: _notifications.length,
       );
 
       if (!_isCurrentOperation(generation, userId)) {
@@ -250,26 +229,22 @@ class _NotificationScreenState extends State<NotificationScreen> {
             .toSet();
 
         _notifications.addAll(
-          results.where((notification) => existingIds.add(notification.id)),
+          results.where(
+            (notification) => !existingIds.contains(notification.id),
+          ),
         );
 
-        _nextOffset += results.length;
         _hasMore = results.length == _pageSize;
         _loadingMore = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (!_isCurrentOperation(generation, userId)) {
         return;
       }
 
       setState(() {
         _loadingMore = false;
-        if (ApiFailure.fromError(error).canRetainLoadedData) {
-          _loadMoreError = error;
-        } else {
-          _clearNotifications();
-          _error = error;
-        }
+        _loadMoreError = AppStrings.of(context).notificationsMoreFailed;
       });
     }
   }
@@ -296,16 +271,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
   Future<void> _openNotification(AppNotification notification) async {
     final userId = _currentUserId;
 
-    if (userId == null ||
-        _processingIds.isNotEmpty ||
-        _loading ||
-        _loadingMore ||
-        _error != null) {
+    if (userId == null || _processingIds.contains(notification.id)) {
       return;
     }
 
     final accountGeneration = _accountGeneration;
-    var markingRead = false;
 
     setState(() {
       _processingIds.add(notification.id);
@@ -322,23 +292,14 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
       if (notification.isUnread) {
         // Persist the read state through the backend.
-        markingRead = true;
-        final updated = await _repository.markAsRead(notification.id);
+        await _repository.markAsRead(notification.id);
 
         if (!_isCurrentAccount(accountGeneration, userId)) {
           return;
         }
 
-        // Preserve the confirmed read state even if the following refresh
-        // fails. The server remains responsible for sorting.
-        setState(() {
-          final index = _notifications.indexWhere(
-            (item) => item.id == updated.id,
-          );
-          if (index >= 0) _notifications[index] = updated;
-        });
-        markingRead = false;
-        await _refresh(afterAction: true);
+        // Refresh because unread/read changes backend sorting.
+        await _refresh();
 
         if (!_isCurrentAccount(accountGeneration, userId) || _error != null) {
           return;
@@ -368,40 +329,30 @@ class _NotificationScreenState extends State<NotificationScreen> {
         return;
       }
 
-      await _refresh(afterAction: true);
+      await _refresh();
     } on RequestApiException catch (error) {
       if (!_isCurrentAccount(accountGeneration, userId)) {
         return;
       }
 
       setState(() {
-        if (error.failure == ApiFailure.unauthenticated ||
-            (markingRead && error.failure == ApiFailure.forbidden)) {
-          _generation++;
-          _clearNotifications();
-          _error = error;
-          _loadMoreError = null;
-          _actionError = null;
-        } else if (error.failure == ApiFailure.forbidden ||
-            error.failure == ApiFailure.notFound) {
+        if (error.statusCode == 403 || error.statusCode == 404) {
           _actionError = AppStrings.of(context).notificationsUnavailable;
+        } else if (error.statusCode == 401) {
+          _actionError = AppStrings.of(context).notificationsSessionExpired;
         } else {
-          _actionError = AppStrings.of(context).apiErrorMessage(
-            error,
-            fallback: AppStrings.of(context).notificationsOpenFailed,
-          );
+          _actionError = AppStrings.of(context).notificationsOpenFailed;
         }
       });
-    } catch (error) {
+    } catch (_) {
       if (!_isCurrentAccount(accountGeneration, userId)) {
         return;
       }
 
       setState(() {
-        _actionError = AppStrings.of(context).apiErrorMessage(
-          error,
-          fallback: AppStrings.of(context).notificationsOpenFailed,
-        );
+        _actionError =
+            'Unable to open this notification. '
+            'Please try again.';
       });
     } finally {
       if (_isCurrentAccount(accountGeneration, userId)) {
@@ -490,8 +441,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
     final theme = Theme.of(context);
 
     final isProcessing = _processingIds.contains(notification.id);
-    final canOpen =
-        _processingIds.isEmpty && !_loading && !_loadingMore && _error == null;
 
     return Card(
       key: Key('notification-${notification.id}'),
@@ -552,8 +501,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             : const Icon(Icons.chevron_right),
-        enabled: canOpen,
-        onTap: canOpen ? () => _openNotification(notification) : null,
+        enabled: !isProcessing,
+        onTap: isProcessing ? null : () => _openNotification(notification),
       ),
     );
   }
@@ -567,7 +516,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    if (_error != null && _notifications.isEmpty) {
+    if (_error != null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -576,13 +525,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
             children: [
               const Icon(Icons.error_outline, size: 48),
               const SizedBox(height: 12),
-              Text(
-                AppStrings.of(context).apiErrorMessage(
-                  _error!,
-                  fallback: AppStrings.of(context).notificationsLoadFailed,
-                ),
-                textAlign: TextAlign.center,
-              ),
+              Text(_error!, textAlign: TextAlign.center),
               const SizedBox(height: 12),
               ElevatedButton.icon(
                 onPressed: _refresh,
@@ -628,12 +571,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          if (_error != null)
-            RetainedResultsNotice(
-              message:
-                  '${AppStrings.of(context).apiErrorMessage(_error!)}\n${AppStrings.of(context).retainedNotificationsReadOnly}',
-              onRetry: _refresh,
-            ),
           if (_actionError != null) ...[
             Text(
               _actionError!,
@@ -650,16 +587,13 @@ class _NotificationScreenState extends State<NotificationScreen> {
               child: Center(child: CircularProgressIndicator()),
             ),
           if (_loadMoreError != null) ...[
-            RetainedResultsNotice(
-              message: AppStrings.of(context).apiErrorMessage(_loadMoreError!),
-              onRetry: _loadMore,
-              retryLabel: AppStrings.of(context).notificationsRetryMore,
+            Text(_loadMoreError!, textAlign: TextAlign.center),
+            TextButton(
+              onPressed: _loadMore,
+              child: Text(AppStrings.of(context).notificationsRetryMore),
             ),
           ],
-          if (_hasMore &&
-              !_loadingMore &&
-              _error == null &&
-              _loadMoreError == null)
+          if (_hasMore && !_loadingMore && _loadMoreError == null)
             OutlinedButton.icon(
               onPressed: _loadMore,
               icon: const Icon(Icons.expand_more),
@@ -678,10 +612,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
         actions: [
           IconButton(
             tooltip: AppStrings.of(context).refreshNotifications,
-            onPressed:
-                _loading || _currentUserId == null || _processingIds.isNotEmpty
-                ? null
-                : _refresh,
+            onPressed: _loading || _currentUserId == null ? null : _refresh,
             icon: const Icon(Icons.refresh),
           ),
         ],

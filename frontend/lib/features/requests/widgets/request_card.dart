@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
-import '../../../core/localization/app_language.dart';
 import '../models/help_request.dart';
 
 class RequestCard extends StatelessWidget {
@@ -66,11 +65,7 @@ class RequestCard extends StatelessWidget {
                 runSpacing: 8,
                 children: [
                   Chip(label: Text(request.categoryLabel)),
-                  Chip(
-                    label: Text(
-                      AppStrings.of(context).distanceAway(request.distanceKm),
-                    ),
-                  ),
+                  Chip(label: Text(request.distanceLabel)),
                   Chip(label: Text(request.urgencyLabel)),
                   Chip(label: Text(request.statusLabel)),
                 ],
