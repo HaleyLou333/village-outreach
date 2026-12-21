@@ -1,8 +1,12 @@
 import '../../requests/services/request_service.dart';
 import '../models/private_message.dart';
 
-class MessageException extends RequestApiException {
-  const MessageException(super.message, {super.statusCode, super.kind});
+class MessageException implements Exception {
+  const MessageException(this.message, {this.statusCode});
+  final String message;
+  final int? statusCode;
+  @override
+  String toString() => message;
 }
 
 class MessagePage {
@@ -67,11 +71,7 @@ class ApiMessageRepository implements MessageRepository {
         refreshCursor: '${nextOffset.clamp(0, 10000)}',
       );
     } on RequestApiException catch (error) {
-      throw MessageException(
-        error.message,
-        statusCode: error.statusCode,
-        kind: error.failure,
-      );
+      throw MessageException(error.message, statusCode: error.statusCode);
     }
   }
 
@@ -96,11 +96,7 @@ class ApiMessageRepository implements MessageRepository {
       ) as Map<String, dynamic>;
       return PrivateMessage.fromJson(data, clientMessageId: clientMessageId);
     } on RequestApiException catch (error) {
-      throw MessageException(
-        error.message,
-        statusCode: error.statusCode,
-        kind: error.failure,
-      );
+      throw MessageException(error.message, statusCode: error.statusCode);
     }
   }
 }
@@ -154,7 +150,6 @@ class MockMessageRepository implements MessageRepository {
             userId != conversation.acceptedHelperId)) {
       throw const MessageException(
         'You cannot access this private conversation.',
-        statusCode: 403,
       );
     }
     return conversation;
@@ -210,7 +205,6 @@ class MockMessageRepository implements MessageRepository {
     if (conversation.isClosed) {
       throw const MessageException(
         'This request is closed. Messaging is read-only.',
-        statusCode: 409,
       );
     }
     if (body.trim().isEmpty) {
@@ -220,10 +214,7 @@ class MockMessageRepository implements MessageRepository {
       throw const MessageException('Message must be 2000 characters or fewer.');
     }
     if (_failNextClientIds.remove(clientMessageId)) {
-      throw const MessageException(
-        'Unable to send message. Please retry.',
-        kind: ApiFailure.connection,
-      );
+      throw const MessageException('Unable to send message. Please retry.');
     }
     final message = PrivateMessage(
       id: 'mock-message-${_nextMessageId++}',

@@ -33,8 +33,7 @@ class AssistanceSchedulePanel extends StatefulWidget {
 
 class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
   List<AssistanceWindow> _rows = [];
-  bool _loading = true, _denied = false, _busy = false;
-  String? _error;
+  bool _loading = true, _denied = false, _error = false, _busy = false;
   String? _proposalKey;
   AssistanceInterval? _retryInterval;
   String? _retryReplacesWindowId;
@@ -48,7 +47,7 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
   Future<void> _load() async {
     setState(() {
       _loading = true;
-      _error = null;
+      _error = false;
       _denied = false;
     });
     try {
@@ -74,20 +73,7 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
       if (mounted) {
         setState(() {
           _denied = e is RequestApiException && e.statusCode == 403;
-          _error = _denied
-              ? null
-              : AppStrings.of(context).apiErrorMessage(
-                  e,
-                  fallback: _t(
-                    context,
-                    'Unable to load schedule.',
-                    'No se pudo cargar el horario.',
-                  ),
-                );
-          if (e is RequestApiException &&
-              [401, 403, 404].contains(e.statusCode)) {
-            _rows = [];
-          }
+          _error = !_denied;
         });
       }
     } finally {
@@ -101,7 +87,6 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
     Future<AssistanceWindow> Function() action, {
     bool proposal = false,
   }) async {
-    if (_busy || _loading) return;
     setState(() => _busy = true);
     try {
       await action();
@@ -110,18 +95,15 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
         _proposalKey = null;
         _retryReplacesWindowId = null;
       }
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              AppStrings.of(context).apiErrorMessage(
-                error,
-                fallback: _t(
-                  context,
-                  'Unable to update schedule. Refresh and try again.',
-                  'No se pudo actualizar el horario. Actualiza e inténtalo de nuevo.',
-                ),
+              _t(
+                context,
+                'Unable to update schedule. Refresh and try again.',
+                'No se pudo actualizar el horario. Actualiza e inténtalo de nuevo.',
               ),
             ),
           ),
@@ -195,7 +177,14 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
                   'El horario está disponible para los participantes después de aceptar a un ayudante.',
                 ),
               ),
-            if (_error != null) Text(_error!),
+            if (_error)
+              Text(
+                _t(
+                  context,
+                  'Unable to load schedule.',
+                  'No se pudo cargar el horario.',
+                ),
+              ),
             if (!_loading)
               OutlinedButton(
                 onPressed: _busy ? null : _load,
@@ -203,7 +192,7 @@ class _AssistanceSchedulePanelState extends State<AssistanceSchedulePanel> {
                   _t(context, 'Refresh schedule', 'Actualizar horario'),
                 ),
               ),
-            if (!_loading && !_denied && _error == null) ...[
+            if (!_loading && !_denied && !_error) ...[
               if (_rows.isEmpty)
                 Text(
                   _t(

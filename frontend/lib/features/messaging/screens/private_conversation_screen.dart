@@ -3,7 +3,6 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/localization/app_language.dart';
 import '../../profile/member_card.dart';
-import '../../requests/services/request_service.dart';
 import '../models/private_message.dart';
 import '../services/message_service.dart';
 
@@ -78,32 +77,23 @@ class _PrivateConversationScreenState extends State<PrivateConversationScreen> {
         _accessDenied = false;
         _loading = false;
       });
-    } on RequestApiException catch (error) {
+    } on MessageException catch (error) {
       if (!mounted) return;
       setState(() {
         _showLoadError(error);
         _loading = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = AppStrings.of(context).apiErrorMessage(
-          error,
-          fallback: AppStrings.of(context).messagesLoadFailed,
-        );
+        _error = AppStrings.of(context).messagesLoadFailed;
         _loading = false;
       });
     }
   }
 
   Future<void> _loadOlder() async {
-    if (_loading ||
-        _loadingOlder ||
-        _sending ||
-        _accessDenied ||
-        _cursor == null) {
-      return;
-    }
+    if (_loadingOlder || _cursor == null) return;
     final cursor = _cursor;
     setState(() => _loadingOlder = true);
     try {
@@ -118,26 +108,19 @@ class _PrivateConversationScreenState extends State<PrivateConversationScreen> {
         _mergePage(page);
         _error = null;
       });
-    } on RequestApiException catch (error) {
+    } on MessageException catch (error) {
       if (!mounted) return;
       setState(() => _showLoadError(error));
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
-      setState(
-        () => _error = AppStrings.of(context).apiErrorMessage(
-          error,
-          fallback: AppStrings.of(context).messagesMoreFailed,
-        ),
-      );
+      setState(() => _error = AppStrings.of(context).messagesMoreFailed);
     } finally {
       if (mounted) setState(() => _loadingOlder = false);
     }
   }
 
   Future<void> _send() async {
-    if (_isClosed || _accessDenied || _loading || _loadingOlder || _sending) {
-      return;
-    }
+    if (_isClosed || _accessDenied || _loading) return;
     final body = _composer.text.trim();
     if (body.isEmpty || body.length > 2000) return;
     final clientId = const Uuid().v4();
@@ -160,18 +143,10 @@ class _PrivateConversationScreenState extends State<PrivateConversationScreen> {
 
   Future<void> _retry(PrivateMessage message) async {
     if (_isClosed ||
-        _accessDenied ||
         _loading ||
-        _loadingOlder ||
-        _sending ||
-        !_messages.any(
-          (item) =>
-              item.clientMessageId == message.clientMessageId &&
-              item.deliveryStatus == MessageDeliveryStatus.failed,
-        )) {
+        message.deliveryStatus != MessageDeliveryStatus.failed) {
       return;
     }
-    setState(() => _error = null);
     _replace(message.copyWith(deliveryStatus: MessageDeliveryStatus.sending));
     await _deliver(message);
   }
@@ -186,28 +161,23 @@ class _PrivateConversationScreenState extends State<PrivateConversationScreen> {
       );
       if (!mounted) return;
       _replace(saved);
-    } on RequestApiException catch (error) {
+    } on MessageException catch (error) {
       if (!mounted) return;
       _replace(message.copyWith(deliveryStatus: MessageDeliveryStatus.failed));
       setState(() {
         if (error.statusCode == 409 &&
-            (error.message ==
-                    'New messages are not allowed on closed requests.' ||
-                error.message ==
-                    'This request is closed. Messaging is read-only.')) {
+            error.message.contains('closed requests')) {
           _closedByServer = true;
         }
-        if (_isAccessFailure(error)) {
-          _clearPrivateHistory();
+        if (error.statusCode == 403) {
+          _accessDenied = true;
+          _messages.clear();
         }
-        _error = _closedByServer
-            ? null
-            : AppStrings.of(context).apiErrorMessage(error);
+        _error = error.message;
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
       _replace(message.copyWith(deliveryStatus: MessageDeliveryStatus.failed));
-      setState(() => _error = AppStrings.of(context).apiErrorMessage(error));
     }
   }
 
@@ -245,21 +215,14 @@ class _PrivateConversationScreenState extends State<PrivateConversationScreen> {
     _refreshCursor = page.refreshCursor;
   }
 
-  bool _isAccessFailure(RequestApiException error) =>
-      [401, 403, 404].contains(error.statusCode);
-
-  void _clearPrivateHistory() {
-    _accessDenied = true;
-    _messages.clear();
-    _cursor = null;
-    _refreshCursor = null;
-    _composer.clear();
-  }
-
-  void _showLoadError(RequestApiException error) {
-    _error = AppStrings.of(context).apiErrorMessage(error);
-    if (_isAccessFailure(error)) {
-      _clearPrivateHistory();
+  void _showLoadError(MessageException error) {
+    _error = error.message;
+    _accessDenied =
+        error.statusCode == 403 || error.message.contains('cannot access');
+    if (_accessDenied) {
+      _messages.clear();
+      _cursor = null;
+      _refreshCursor = null;
     }
   }
 
@@ -332,9 +295,7 @@ class _PrivateConversationScreenState extends State<PrivateConversationScreen> {
                       if (_cursor != null)
                         TextButton(
                           key: const Key('load-older'),
-                          onPressed: _loadingOlder || _sending
-                              ? null
-                              : _loadOlder,
+                          onPressed: _loadingOlder ? null : _loadOlder,
                           child: Text(
                             _loadingOlder
                                 ? strings.messagesLoading
@@ -369,7 +330,7 @@ class _PrivateConversationScreenState extends State<PrivateConversationScreen> {
                           IconButton(
                             key: const Key('send-message'),
                             tooltip: strings.messagesSend,
-                            onPressed: _sending || _loadingOlder ? null : _send,
+                            onPressed: _send,
                             icon: const Icon(Icons.send),
                           ),
                         ],
@@ -407,9 +368,7 @@ class _PrivateConversationScreenState extends State<PrivateConversationScreen> {
               if (mine && status == MessageDeliveryStatus.failed && !_isClosed)
                 TextButton(
                   key: Key('retry-${message.clientMessageId}'),
-                  onPressed: _sending || _loadingOlder
-                      ? null
-                      : () => _retry(message),
+                  onPressed: () => _retry(message),
                   child: Text(strings.messagesRetry),
                 ),
             ],

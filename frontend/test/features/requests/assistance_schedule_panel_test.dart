@@ -125,40 +125,6 @@ Future<void> mountPanel(
 }
 
 void main() {
-  for (final spanish in [false, true]) {
-    testWidgets('CCVO-123 schedule timeout recovery (Spanish: $spanish)', (
-      tester,
-    ) async {
-      final repo = FakeScheduleRepository()
-        ..error = const RequestApiException(
-          'private trace',
-          kind: ApiFailure.timeout,
-        );
-      await mountPanel(tester, repo, spanish: spanish);
-      expect(
-        find.text(
-          AppStrings(spanish ? 'es' : 'en')
-              .apiFailureMessage(ApiFailure.timeout),
-        ),
-        findsOneWidget,
-      );
-      expect(find.textContaining('private trace'), findsNothing);
-      repo.error = null;
-      await tester.tap(
-        find.text(spanish ? 'Actualizar horario' : 'Refresh schedule'),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.text(
-          spanish
-              ? 'Aún no hay horarios de asistencia.'
-              : 'No assistance windows yet.',
-        ),
-        findsOneWidget,
-      );
-    });
-  }
-
   testWidgets(
     'rescheduling preserves the confirmed time while review is pending',
     (tester) async {
@@ -253,9 +219,7 @@ void main() {
     expect(find.text('Pending'), findsOneWidget);
     expect(find.text('Confirm'), findsOneWidget);
   });
-  testWidgets('closed request keeps confirmed schedule read-only', (
-    tester,
-  ) async {
+  testWidgets('closed request keeps confirmed schedule read-only', (tester) async {
     await mountPanel(
       tester,
       FakeScheduleRepository([window(AssistanceWindowStatus.confirmed)]),

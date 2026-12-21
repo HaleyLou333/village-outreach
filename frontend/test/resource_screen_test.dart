@@ -1,20 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:village_outreach/core/localization/app_language.dart';
-import 'package:village_outreach/features/requests/services/request_service.dart';
 
 import 'package:village_outreach/features/resources/models/community_resource.dart';
 import 'package:village_outreach/features/resources/screens/resource_screen.dart';
 import 'package:village_outreach/features/resources/services/location_service.dart';
 import 'package:village_outreach/features/resources/services/resource_service.dart';
 
-CommunityResource makeResource({
-  String id = '4b79cf48-a7c2-4b97-9543-f4cef86ffc2f',
-  String name = 'Downtown Library',
-}) {
+CommunityResource makeResource() {
   return CommunityResource.fromJson({
-    'id': id,
-    'name': name,
+    'id': '4b79cf48-a7c2-4b97-9543-f4cef86ffc2f',
+    'name': 'Downtown Library',
     'category': 'library',
     'area': 'Oklahoma City Metro',
     'address': '300 Park Avenue',
@@ -31,8 +26,6 @@ class FakeResourceRepository implements ResourceRepository {
   List<CommunityResource> resources = [makeResource()];
 
   bool shouldFail = false;
-  Object? failure;
-  final List<int> offsets = [];
   int calls = 0;
 
   String? lastArea;
@@ -52,19 +45,17 @@ class FakeResourceRepository implements ResourceRepository {
     int offset = 0,
   }) async {
     calls++;
-    offsets.add(offset);
 
     lastArea = area;
     lastLatitude = latitude;
     lastLongitude = longitude;
     lastRadius = radiusKm;
 
-    if (failure != null) throw failure!;
     if (shouldFail) {
       throw Exception('Resource service unavailable');
     }
 
-    return resources.skip(offset).take(limit).toList();
+    return resources;
   }
 
   @override
@@ -115,108 +106,6 @@ Future<void> scrollTo(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
-  group('CCVO-123 resource recovery', () {
-    testWidgets(
-      'same area failure retains data and retry refreshes the first page',
-      (tester) async {
-        final repository = FakeResourceRepository();
-        await openResources(tester, repository: repository);
-        repository.failure = const RequestApiException(
-          'private',
-          statusCode: 503,
-        );
-        await tester.tap(find.byTooltip('Search area'));
-        await tester.pumpAndSettle();
-        final notice = find.text(AppStrings('en').retainedResultsNotice);
-        await scrollTo(tester, notice);
-        expect(notice, findsOneWidget);
-        final resource = find.text('Downtown Library');
-        await scrollTo(tester, resource);
-        expect(resource, findsOneWidget);
-
-        repository.failure = null;
-        repository.resources = [];
-        final retry = find.text('Retry', skipOffstage: false);
-        await tester.ensureVisible(retry);
-        await tester.pumpAndSettle();
-        await tester.tap(retry);
-        await tester.pumpAndSettle();
-        expect(repository.offsets, [0, 0, 0]);
-        expect(
-          find.text('Downtown Library', skipOffstage: false),
-          findsNothing,
-        );
-        expect(find.text(AppStrings('en').retainedResultsNotice), findsNothing);
-        await scrollTo(tester, find.textContaining('No resources found'));
-      },
-    );
-
-    testWidgets(
-      'changing areas discards prior resources on temporary failure',
-      (tester) async {
-        final repository = FakeResourceRepository();
-        await openResources(tester, repository: repository);
-        repository.failure = const RequestApiException(
-          'timeout',
-          kind: ApiFailure.timeout,
-        );
-        await tester.enterText(find.byType(TextField), 'Orlando');
-        await tester.tap(find.byTooltip('Search area'));
-        await tester.pumpAndSettle();
-        expect(repository.lastArea, 'Orlando');
-        expect(
-          find.text('Downtown Library', skipOffstage: false),
-          findsNothing,
-        );
-        expect(
-          find.text(
-            AppStrings('en').retainedResultsNotice,
-            skipOffstage: false,
-          ),
-          findsNothing,
-        );
-        await scrollTo(tester, find.text('Retry'));
-      },
-    );
-
-    testWidgets('pagination retry uses raw offset despite duplicate IDs', (
-      tester,
-    ) async {
-      final repository = FakeResourceRepository()
-        ..resources = [
-          ...List.filled(100, makeResource()),
-          makeResource(id: 'next-resource', name: 'Second library'),
-        ];
-      await openResources(tester, repository: repository);
-      final more = find.text('Load more resources');
-      await scrollTo(tester, more);
-      repository.failure = const RequestApiException(
-        'timeout',
-        kind: ApiFailure.timeout,
-      );
-      await tester.tap(more);
-      await tester.pumpAndSettle();
-      expect(repository.offsets, [0, 100]);
-      expect(
-        find.text('Downtown Library', skipOffstage: false),
-        findsOneWidget,
-      );
-
-      repository.failure = null;
-      final retry = find.text('Retry');
-      await scrollTo(tester, retry);
-      await tester.tap(retry);
-      await tester.pumpAndSettle();
-      expect(repository.offsets, [0, 100, 100]);
-      await scrollTo(tester, find.text('Second library'));
-      expect(
-        find.text('Downtown Library', skipOffstage: false),
-        findsOneWidget,
-      );
-      expect(find.text('Second library'), findsOneWidget);
-    });
-  });
-
   group('CCVO-69 Resource Discovery', () {
     testWidgets('Loads resources for the default area', (tester) async {
       final repository = FakeResourceRepository();

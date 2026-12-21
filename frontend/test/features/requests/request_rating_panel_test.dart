@@ -105,12 +105,6 @@ void main() {
     await selectAndSubmit(tester);
     expect(find.text('Selected: 4/5'), findsOneWidget);
     repo.fail = false;
-    expect(
-      find.text(
-        'The service is temporarily unavailable. Please try again later.',
-      ),
-      findsOneWidget,
-    );
     await tester.tap(find.text('Retry submission'));
     await tester.pumpAndSettle();
     expect(repo.submissions, [4, 4]);

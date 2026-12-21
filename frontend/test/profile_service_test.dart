@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:village_outreach/features/profile/profile_service.dart';
-import 'package:village_outreach/core/network/api_failure.dart';
 
 void main() {
   for (final method in ['GET', 'PATCH']) {
@@ -94,14 +93,7 @@ void main() {
         isTrue,
         reason: 'Profile calls must stop waiting at the configured timeout.',
       );
-      expect(
-        failure,
-        isA<ProfileException>().having(
-          (e) => e.failure,
-          'category',
-          ApiFailure.timeout,
-        ),
-      );
+      expect(failure, isA<ProfileException>());
       await load();
       expect(calls, 2);
       pending.complete(http.Response('{}', 200));

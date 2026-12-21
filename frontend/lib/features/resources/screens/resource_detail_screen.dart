@@ -49,15 +49,12 @@ class _ResourceDetailScreenState extends State<ResourceDetailScreen> {
         _resource = resource;
         _loading = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
 
       setState(() {
         _loading = false;
-        _error = AppStrings.of(context).apiErrorMessage(
-          error,
-          fallback: AppStrings.of(context).publicDetailsError,
-        );
+        _error = AppStrings.of(context).publicDetailsError;
       });
     }
   }

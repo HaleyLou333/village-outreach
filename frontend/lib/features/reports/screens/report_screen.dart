@@ -5,6 +5,7 @@ import '../../../core/localization/app_language.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../requests/services/request_service.dart';
 import '../models/safety_report.dart';
 import '../services/report_service.dart';
 import 'report_receipt_screen.dart';
@@ -109,14 +110,19 @@ class _ReportScreenState extends State<ReportScreen> {
           builder: (_) => ReportReceiptScreen(receipt: receipt),
         ),
       );
-    } catch (error) {
+    } on RequestApiException catch (error) {
       if (!mounted) return;
+
       setState(() {
-        final strings = AppStrings.of(context);
-        _error = strings.apiErrorMessage(
-          error,
-          fallback: strings.reportSubmitFailed,
-        );
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _error =
+            'Unable to submit your report. '
+            'Please try again.';
       });
     } finally {
       if (mounted) {
