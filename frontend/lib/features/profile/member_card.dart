@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../core/localization/app_language.dart';
-import '../../core/widgets/avatar_image.dart';
 import 'participation_indicator.dart';
 import '../requests/services/request_service.dart';
 
@@ -86,13 +85,7 @@ class MemberAvatar extends StatelessWidget {
           ),
           child: CircleAvatar(
             radius: radius,
-            foregroundImage: photo == null
-                ? null
-                : avatarImage(
-                    photo!,
-                    radius: radius,
-                    devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-                  ),
+            foregroundImage: photo == null ? null : MemoryImage(photo!),
             onForegroundImageError: photo == null ? null : (_, _) {},
             child: Text(initials),
           ),

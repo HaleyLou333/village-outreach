@@ -1,11 +1,5 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../../core/localization/app_language.dart';
-import '../../core/network/api_failure.dart';
 
 /// Persistent, screen-reader announced feedback for an authentication step.
 class AuthFeedback extends StatelessWidget {
@@ -79,89 +73,29 @@ class AuthBusyLabel extends StatelessWidget {
   );
 }
 
-/// Classify errors by stable codes only. Never retain or display raw provider
-/// diagnostics, email addresses, tokens, or other potentially private values.
-enum AuthIssue {
-  invalidCredentials,
-  emailUnconfirmed,
-  rateLimited,
-  weakPassword,
-  samePassword,
-  expired,
-  timeout,
-  connection,
-  unavailable,
-  unexpected;
-
-  static AuthIssue fromError(Object error) {
-    if (error is TimeoutException) return timeout;
-    if (error is AuthRetryableFetchException || error is http.ClientException) {
-      return connection;
+String passwordUpdateError(Object error) {
+  if (error is AuthException) {
+    switch (error.code) {
+      case 'same_password':
+        return 'Choose a different password. Your new password must be different from your current password.';
+      case 'weak_password':
+        return 'Choose a stronger password. Use at least 8 characters and avoid common or easily guessed passwords.';
+      case 'session_not_found':
+      case 'session_expired':
+      case 'otp_expired':
+      case 'reauthentication_needed':
+        return 'Your reset session has expired. Request a new reset email below and open the newest link on this device.';
     }
-    if (error is AuthException) {
-      if (error.statusCode == '429') return rateLimited;
-      final code = switch (error.code) {
-        'invalid_credentials' => invalidCredentials,
-        'email_not_confirmed' => emailUnconfirmed,
-        'over_email_send_rate_limit' ||
-        'over_request_rate_limit' ||
-        'over_sms_send_rate_limit' => rateLimited,
-        'weak_password' => weakPassword,
-        'same_password' => samePassword,
-        'session_not_found' ||
-        'session_expired' ||
-        'otp_expired' ||
-        'reauthentication_needed' => expired,
-        _ => unexpected,
-      };
-      if (code != unexpected) return code;
-      final status = int.tryParse(error.statusCode ?? '');
-      if (status == 408 || status == 504) return timeout;
-      if (status != null && status >= 500 && status < 600) return unavailable;
-    }
-    return unexpected;
   }
+  return 'Unable to update your password. Check your connection and try again, or request a new reset email if the link expired.';
 }
 
-enum AuthAction { signIn, signUp, requestEmail, updatePassword }
-
-String authIssueMessage(
-  AuthIssue issue,
-  AuthAction action,
-  AppStrings strings,
-) {
-  // Preserve private-account-neutral recovery/confirmation feedback.
-  if (action == AuthAction.requestEmail) {
-    return issue == AuthIssue.rateLimited
-        ? strings.authEmailRateLimited
-        : strings.authEmailRequestFailed;
+String emailRequestError(Object error) {
+  if (error is AuthException &&
+      (error.code == 'over_email_send_rate_limit' ||
+          error.code == 'over_request_rate_limit' ||
+          error.statusCode == '429')) {
+    return 'Too many email requests. Wait a few minutes before trying again. Check your inbox and spam folder for the newest email.';
   }
-  if (issue == AuthIssue.rateLimited) return strings.authRateLimited;
-  if (issue == AuthIssue.timeout) {
-    return strings.apiFailureMessage(ApiFailure.timeout);
-  }
-  if (issue == AuthIssue.connection) {
-    return strings.apiFailureMessage(ApiFailure.connection);
-  }
-  if (issue == AuthIssue.unavailable) {
-    return strings.apiFailureMessage(ApiFailure.unavailable);
-  }
-  if (action == AuthAction.signIn) {
-    return switch (issue) {
-      AuthIssue.invalidCredentials => strings.authInvalidCredentials,
-      AuthIssue.emailUnconfirmed => strings.authEmailUnconfirmed,
-      _ => strings.signInFailed,
-    };
-  }
-  if (action == AuthAction.signUp) {
-    return issue == AuthIssue.weakPassword
-        ? strings.authWeakPassword
-        : strings.accountFailed;
-  }
-  return switch (issue) {
-    AuthIssue.samePassword => strings.authSamePassword,
-    AuthIssue.weakPassword => strings.authWeakPassword,
-    AuthIssue.expired => strings.authResetExpired,
-    _ => strings.authPasswordUpdateFailed,
-  };
+  return 'Unable to request the email. Check your connection and try again. If an email arrives, use only its newest link.';
 }

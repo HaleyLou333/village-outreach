@@ -1,7 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../core/localization/app_language.dart';
-import '../../../core/network/single_flight.dart';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../profile/profile_service.dart';
 import '../../reports/models/safety_report.dart';
@@ -49,6 +52,9 @@ class RequestDetailScreen extends StatefulWidget {
 }
 
 class _RequestDetailScreenState extends State<RequestDetailScreen> {
+  static const _showOwnershipDiagnostics =
+      kDebugMode && bool.fromEnvironment('SHOW_OWNERSHIP_DIAGNOSTICS');
+
   late final RequestRepository _repository;
   late final bool _ownsRepository;
 
@@ -56,10 +62,6 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   late final bool _ownsProfileService;
 
   HelpRequest? _request;
-
-  final _refreshFlight = SingleFlight<void>();
-  final _requestFlight = SingleFlight<void>();
-  final _profileFlight = SingleFlight<void>();
 
   bool _loading = true;
   bool _updating = false;
@@ -72,6 +74,14 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   // Internal FastAPI application user ID.
   String? _applicationUserId;
 
+  String? get _supabaseUserId {
+    try {
+      return Supabase.instance.client.auth.currentUser?.id;
+    } catch (_) {
+      return null;
+    }
+  }
+
   bool _isOwner(HelpRequest request) {
     return _applicationUserId != null &&
         request.requesterId == _applicationUserId;
@@ -79,6 +89,42 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
 
   bool _canManage(HelpRequest request) {
     return _isOwner(request) && request.isActive;
+  }
+
+  String _diagnostics(HelpRequest request) {
+    final isOwner = _isOwner(request);
+    final isActive = request.isActive;
+
+    return [
+      '========== REQUEST OWNERSHIP ==========',
+      'Supabase user ID: ${_supabaseUserId ?? "NULL"}',
+      'Application user ID: ${_applicationUserId ?? "NULL"}',
+      'Request owner ID: ${request.requesterId}',
+      'Request ID: ${request.id}',
+      'Request status: ${request.status}',
+      'Profile loading: $_loadingProfile',
+      'Profile error: ${_profileError ?? "None"}',
+      'Is owner: $isOwner',
+      'Is active: $isActive',
+      'Can manage: ${isOwner && isActive}',
+      '=======================================',
+    ].join('\n');
+  }
+
+  void _logOwnership(HelpRequest request) {
+    if (!_showOwnershipDiagnostics) return;
+
+    debugPrint(_diagnostics(request));
+  }
+
+  Future<void> _copyDiagnostics(HelpRequest request) async {
+    final strings = AppStrings.of(context);
+    await Clipboard.setData(ClipboardData(text: _diagnostics(request)));
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(strings.diagnosticsCopied)));
   }
 
   @override
@@ -91,24 +137,14 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     _ownsProfileService = widget.profileService == null;
     _profileService = widget.profileService ?? ProfileService();
 
-    _refreshAll();
-  }
-
-  /// Refresh both independently authenticated reads once per in-flight action.
-  Future<void> _refreshAll() {
-    if (!mounted || _updating) return Future<void>.value();
-    return _refreshFlight.run(() async {
-      await Future.wait([_loadProfile(), _loadRequest()]);
-    });
+    _loadProfile();
+    _loadRequest();
   }
 
   /// Retrieves the internal application user ID.
-  Future<void> _loadProfile() {
-    if (!mounted) return Future<void>.value();
-    return _profileFlight.run(_fetchProfile);
-  }
+  Future<void> _loadProfile() async {
+    if (!mounted) return;
 
-  Future<void> _fetchProfile() async {
     setState(() {
       _loadingProfile = true;
       _profileError = null;
@@ -124,24 +160,35 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
         _applicationUserId = profile.id;
         _loadingProfile = false;
       });
+
+      if (_showOwnershipDiagnostics) {
+        debugPrint('Application profile loaded: ${profile.id}');
+      }
+
+      final request = _request;
+
+      if (request != null) {
+        _logOwnership(request);
+      }
     } catch (error) {
       if (!mounted) return;
 
       setState(() {
         _loadingProfile = false;
-        _profileError = AppStrings.of(context).apiErrorMessage(error);
+        _profileError = error.toString();
         _applicationUserId = null;
       });
+
+      if (kDebugMode) {
+        debugPrint('Profile loading failed: $error');
+      }
     }
   }
 
   /// Retrieves the latest request details.
-  Future<void> _loadRequest() {
-    if (!mounted || _updating) return Future<void>.value();
-    return _requestFlight.run(_fetchRequest);
-  }
+  Future<void> _loadRequest() async {
+    if (_updating) return;
 
-  Future<void> _fetchRequest() async {
     setState(() {
       _loading = true;
       _error = null;
@@ -157,12 +204,14 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
         _request = result;
         _loading = false;
       });
+
+      _logOwnership(result);
     } catch (error) {
       if (!mounted) return;
 
       setState(() {
         _loading = false;
-        _error = AppStrings.of(context).apiErrorMessage(error);
+        _error = error.toString().replaceFirst('Exception: ', '');
       });
     }
   }
@@ -277,6 +326,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
         _actionError = null;
       });
 
+      _logOwnership(updated);
+
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(strings.requestUpdated)));
 
@@ -362,6 +413,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
         _request = updated;
       });
 
+      _logOwnership(updated);
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -375,7 +428,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       if (!mounted) return;
 
       setState(() {
-        _actionError = strings.apiErrorMessage(error);
+        _actionError = error.message;
       });
 
       if (error.statusCode == 403 ||
@@ -387,11 +440,12 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       if (!mounted) return;
 
       setState(() {
-        _actionError = strings.apiErrorMessage(
-          error,
-          fallback: strings.updateRequestFailed,
-        );
+        _actionError = strings.updateRequestFailed;
       });
+
+      if (kDebugMode) {
+        debugPrint('Request status update failed: $error');
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -411,6 +465,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       setState(() {
         _request = latest;
       });
+
+      _logOwnership(latest);
     } catch (_) {
       // Preserve the original action error.
     }
@@ -440,9 +496,11 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
           actions: [
             IconButton(
               tooltip: strings.refreshRequest,
-              onPressed: _updating || _loading || _loadingProfile
+              onPressed: _updating
                   ? null
-                  : _refreshAll,
+                  : () async {
+                      await Future.wait([_loadProfile(), _loadRequest()]);
+                    },
               icon: const Icon(Icons.refresh),
             ),
           ],
@@ -471,9 +529,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
             Text(_error!, textAlign: TextAlign.center),
             const SizedBox(height: 16),
             ElevatedButton.icon(
-              onPressed: _updating || _loading || _loadingProfile
-                  ? null
-                  : _refreshAll,
+              onPressed: () async {
+                await Future.wait([_loadProfile(), _loadRequest()]);
+              },
               icon: const Icon(Icons.refresh),
               label: Text(strings.retry),
             ),
@@ -490,10 +548,14 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     final isOwner = _isOwner(request);
     final canManage = _canManage(request);
 
-    final distanceLabel = strings.distanceAway(widget.distanceKm);
+    final distanceLabel = widget.distanceKm == null
+        ? strings.distanceUnavailable
+        : strings.milesAway((widget.distanceKm! * 0.621371).toStringAsFixed(1));
 
     return RefreshIndicator(
-      onRefresh: _refreshAll,
+      onRefresh: () async {
+        await Future.wait([_loadProfile(), _loadRequest()]);
+      },
       child: ListView(
         key: ValueKey('request-details-${request.id}-${request.status}'),
         physics: const AlwaysScrollableScrollPhysics(),
@@ -743,6 +805,82 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
           ],
 
           const SizedBox(height: 32),
+
+          // Optional developer diagnostics.
+          if (_showOwnershipDiagnostics) ...[
+            _buildDebugPanel(request),
+            const SizedBox(height: 24),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDebugPanel(HelpRequest request) {
+    final theme = Theme.of(context);
+
+    final isOwner = _isOwner(request);
+    final isActive = request.isActive;
+    final canManage = _canManage(request);
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.bug_report_outlined),
+
+              const SizedBox(width: 8),
+
+              Expanded(
+                child: Text(
+                  'Ownership Debug',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          SelectableText(
+            _diagnostics(request),
+            style: theme.textTheme.bodySmall,
+          ),
+
+          const SizedBox(height: 12),
+
+          Text(
+            canManage
+                ? 'RESULT: Management controls should be visible.'
+                : 'RESULT: Management controls are hidden.',
+            style: TextStyle(
+              color: canManage ? Colors.green : theme.colorScheme.error,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          const SizedBox(height: 8),
+
+          Text(
+            'Owner match: $isOwner | Active: $isActive',
+            style: theme.textTheme.bodySmall,
+          ),
+
+          const SizedBox(height: 12),
+
+          OutlinedButton.icon(
+            onPressed: () => _copyDiagnostics(request),
+            icon: const Icon(Icons.copy_outlined),
+            label: Text(AppStrings.of(context).copyDiagnostics),
+          ),
         ],
       ),
     );

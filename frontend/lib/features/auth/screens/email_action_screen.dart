@@ -30,7 +30,7 @@ class _EmailActionScreenState extends State<EmailActionScreen> {
   late final _auth = widget.authService ?? AuthService();
   bool _sending = false;
   bool _sent = false;
-  AuthIssue? _error;
+  String? _error;
   Timer? _cooldownTimer;
   int _secondsRemaining = 0;
   String? _requestedEmail;
@@ -80,7 +80,7 @@ class _EmailActionScreenState extends State<EmailActionScreen> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = AuthIssue.fromError(error));
+        setState(() => _error = emailRequestError(error));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -154,11 +154,7 @@ class _EmailActionScreenState extends State<EmailActionScreen> {
                     if (_error != null) ...[
                       AuthFeedback(
                         title: strings.emailNotRequested,
-                        message: authIssueMessage(
-                          _error!,
-                          AuthAction.requestEmail,
-                          strings,
-                        ),
+                        message: _error!,
                         error: true,
                       ),
                       const SizedBox(height: 16),

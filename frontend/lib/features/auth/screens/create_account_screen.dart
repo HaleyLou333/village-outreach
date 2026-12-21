@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/localization/app_language.dart';
 
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../auth_service.dart';
 import '../auth_feedback.dart';
 import 'email_action_screen.dart';
@@ -23,7 +25,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 
   bool _loading = false;
   bool _hidePassword = true;
-  AuthIssue? _error;
+  String? _error;
 
   @override
   void dispose() {
@@ -66,11 +68,13 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         return;
       }
 
-      // If sign-up created a session, AuthGate removes the public form and
-      // opens the authenticated root. Do not pop again after that transition.
-    } catch (error) {
+      Navigator.of(context).pop();
+      // If sign-up created a session, AuthGate shows Home.
+    } on AuthException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
       if (mounted) {
-        setState(() => _error = AuthIssue.fromError(error));
+        setState(() => _error = AppStrings.of(context).accountFailed);
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -159,13 +163,10 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                     ),
                     if (_error != null) ...[
                       const SizedBox(height: 16),
-                      Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          authIssueMessage(_error!, AuthAction.signUp, strings),
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
+                      Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
                         ),
                       ),
                     ],
