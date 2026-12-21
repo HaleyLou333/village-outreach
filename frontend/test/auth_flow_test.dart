@@ -9,24 +9,30 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:village_outreach/app/app.dart';
+import 'package:village_outreach/core/localization/app_language.dart';
+import 'package:village_outreach/features/auth/auth_feedback.dart';
+import 'package:village_outreach/features/auth/screens/sign_in_screen.dart';
 import 'package:village_outreach/features/auth/auth_service.dart';
 import 'package:village_outreach/features/auth/screens/email_action_screen.dart';
 import 'package:village_outreach/features/auth/screens/create_account_screen.dart';
 import 'package:village_outreach/features/auth/screens/reset_password_screen.dart';
 
-Session session() {
+Session session({
+  String userId = '00000000-0000-0000-0000-000000000001',
+  Duration validFor = const Duration(hours: 1),
+}) {
   String part(Object value) =>
       base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
-  final exp =
-      DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/
-      1000;
+  final exp = DateTime.now().add(validFor).millisecondsSinceEpoch ~/ 1000;
   return Session.fromJson({
-    'access_token': '${part({'alg': 'HS256'})}.${part({'exp': exp})}.test',
+    'access_token':
+        '${part({'alg': 'HS256'})}.${part({'exp': exp, 'sub': userId})}.test',
     'token_type': 'bearer',
     'refresh_token': 'test-refresh',
-    'expires_in': 3600,
+    'expires_in': validFor.inSeconds,
+    'expires_at': exp,
     'user': {
-      'id': '00000000-0000-0000-0000-000000000001',
+      'id': userId,
       'aud': 'authenticated',
       'email': 'test@example.invalid',
       'app_metadata': <String, dynamic>{},
@@ -47,22 +53,41 @@ class FakeAuthService extends AuthService {
       );
   final events = StreamController<AuthState>.broadcast();
   Session? current;
+  int signIns = 0;
   int resets = 0;
   int confirmations = 0;
   String? changedPassword;
   Object? failure;
   bool emitUpdateEvent = false;
+  bool signupCreatesSession = false;
   Completer<void>? pending;
   @override
   Session? get currentSession => current;
   @override
   Stream<AuthState> get authChanges => events.stream;
   @override
+  Future<void> signIn(String email, String password) async {
+    signIns++;
+    await pending?.future;
+    if (failure != null) throw failure!;
+    emit(AuthChangeEvent.signedIn, session());
+  }
+
+  @override
   Future<AuthResponse> signUp(
     String name,
     String email,
     String password,
-  ) async => AuthResponse();
+  ) async {
+    if (failure != null) throw failure!;
+    if (signupCreatesSession) {
+      final signedIn = session();
+      emit(AuthChangeEvent.signedIn, signedIn);
+      return AuthResponse(session: signedIn, user: signedIn.user);
+    }
+    return AuthResponse();
+  }
+
   @override
   Future<void> requestPasswordReset(String email) async {
     resets++;
@@ -105,6 +130,286 @@ void main() {
       OnboardingGate.preferenceKey(session().user.id): true,
     });
   });
+  // CCVO-124: Localized, safe authentication feedback.
+  test('Auth errors use stable codes instead of private diagnostics', () {
+    const cases = {
+      'invalid_credentials': AuthIssue.invalidCredentials,
+      'email_not_confirmed': AuthIssue.emailUnconfirmed,
+      'over_request_rate_limit': AuthIssue.rateLimited,
+      'weak_password': AuthIssue.weakPassword,
+      'same_password': AuthIssue.samePassword,
+      'session_expired': AuthIssue.expired,
+      'user_already_exists': AuthIssue.unexpected,
+      'unknown_provider_code': AuthIssue.unexpected,
+    };
+    for (final entry in cases.entries) {
+      expect(
+        AuthIssue.fromError(
+          AuthException('private provider diagnostics', code: entry.key),
+        ),
+        entry.value,
+      );
+    }
+    expect(
+      AuthIssue.fromError(const AuthException('private', statusCode: '429')),
+      AuthIssue.rateLimited,
+    );
+    expect(
+      AuthIssue.fromError(const AuthException('private', statusCode: '503')),
+      AuthIssue.unavailable,
+    );
+    expect(AuthIssue.fromError(TimeoutException('private')), AuthIssue.timeout);
+    expect(
+      AuthIssue.fromError(AuthRetryableFetchException(message: 'private')),
+      AuthIssue.connection,
+    );
+    expect(
+      AuthIssue.fromError(const AuthException('invalid_credentials')),
+      AuthIssue.unexpected,
+    );
+  });
+
+  test('Recovery email failures do not disclose account existence', () {
+    for (final language in ['en', 'es']) {
+      final strings = AppStrings(language);
+      for (final code in ['user_not_found', 'user_already_exists']) {
+        final issue = AuthIssue.fromError(AuthException('private', code: code));
+        expect(
+          authIssueMessage(issue, AuthAction.requestEmail, strings),
+          strings.authEmailRequestFailed,
+        );
+        expect(
+          authIssueMessage(issue, AuthAction.signUp, strings),
+          strings.accountFailed,
+        );
+      }
+    }
+  });
+
+  testWidgets(
+    'Invalid credentials preserve form and localize on language change',
+    (tester) async {
+      final service = FakeAuthService()
+        ..failure = const AuthException(
+          'private provider diagnostics',
+          code: 'invalid_credentials',
+        );
+      final language = AppLanguageController();
+      await tester.pumpWidget(
+        AppLanguageScope(
+          controller: language,
+          child: MaterialApp(home: SignInScreen(authService: service)),
+        ),
+      );
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'test@example.invalid',
+      );
+      await tester.enterText(find.byType(TextFormField).at(1), 'test-password');
+      final button = find.byType(FilledButton);
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(AppStrings('en').authInvalidCredentials),
+        findsOneWidget,
+      );
+      expect(find.textContaining('private provider diagnostics'), findsNothing);
+      expect(service.signIns, 1);
+      await language.select('es');
+      await tester.pumpAndSettle();
+      expect(
+        find.text(AppStrings('es').authInvalidCredentials),
+        findsOneWidget,
+      );
+      expect(find.text(AppStrings('en').authInvalidCredentials), findsNothing);
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText).at(0))
+            .controller
+            .text,
+        'test@example.invalid',
+      );
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText).at(1))
+            .controller
+            .text,
+        'test-password',
+      );
+      // A retry with corrected credentials can succeed.
+      service.failure = null;
+      await tester.enterText(
+        find.byType(TextFormField).at(1),
+        'correct-password',
+      );
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(service.signIns, 2);
+      expect(service.current, isNotNull);
+      expect(find.text(AppStrings('es').authInvalidCredentials), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      language.dispose();
+      await service.events.close();
+    },
+  );
+
+  testWidgets(
+    'Sign-in timeout is recoverable and does not expose diagnostics',
+    (tester) async {
+      final service = FakeAuthService()
+        ..failure = TimeoutException('private provider diagnostics');
+      await tester.pumpWidget(
+        MaterialApp(home: SignInScreen(authService: service)),
+      );
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'test@example.invalid',
+      );
+      await tester.enterText(find.byType(TextFormField).at(1), 'test-password');
+      final button = find.byType(FilledButton);
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('too long to respond'), findsOneWidget);
+      expect(find.textContaining('private provider diagnostics'), findsNothing);
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      expect(service.current, isNull);
+      await tester.pumpWidget(const SizedBox());
+      await service.events.close();
+    },
+  );
+
+  testWidgets('Account creation hides provider diagnostics in Spanish', (
+    tester,
+  ) async {
+    final service = FakeAuthService()
+      ..failure = const AuthException(
+        'private provider diagnostics',
+        code: 'user_already_exists',
+      );
+    final language = AppLanguageController();
+    await language.select('es');
+    await tester.pumpWidget(
+      AppLanguageScope(
+        controller: language,
+        child: MaterialApp(home: CreateAccountScreen(authService: service)),
+      ),
+    );
+    await tester.enterText(find.byType(TextFormField).at(0), 'Neighbor');
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'test@example.invalid',
+    );
+    await tester.enterText(find.byType(TextFormField).at(2), 'test-password');
+    final button = find.byType(FilledButton);
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text(AppStrings('es').accountFailed), findsOneWidget);
+    expect(find.textContaining('private provider diagnostics'), findsNothing);
+    expect(find.byType(CreateAccountScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    language.dispose();
+    await service.events.close();
+  });
+
+  testWidgets('Rate-limited recovery email is localized in Spanish', (
+    tester,
+  ) async {
+    final service = FakeAuthService()
+      ..failure = const AuthException(
+        'private provider diagnostics',
+        code: 'over_email_send_rate_limit',
+      );
+    final language = AppLanguageController();
+    await language.select('es');
+    await tester.pumpWidget(
+      AppLanguageScope(
+        controller: language,
+        child: MaterialApp(
+          home: EmailActionScreen(
+            authService: service,
+            resetPassword: true,
+            initialEmail: 'test@example.invalid',
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(find.text(AppStrings('es').authEmailRateLimited), findsOneWidget);
+    expect(find.text(AppStrings('es').checkInbox), findsNothing);
+    expect(find.textContaining('private provider diagnostics'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    language.dispose();
+    await service.events.close();
+  });
+
+  testWidgets('Expired reset session displays localized next steps', (
+    tester,
+  ) async {
+    final service = FakeAuthService()
+      ..failure = const AuthException(
+        'private provider diagnostics',
+        code: 'session_expired',
+      );
+    final language = AppLanguageController();
+    await language.select('es');
+    await tester.pumpWidget(
+      AppLanguageScope(
+        controller: language,
+        child: MaterialApp(
+          home: ResetPasswordScreen(authService: service, onCompleted: () {}),
+        ),
+      ),
+    );
+    for (var i = 0; i < 2; i++) {
+      await tester.enterText(find.byType(TextFormField).at(i), 'test-password');
+    }
+    final button = find.byType(FilledButton);
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text(AppStrings('es').authResetExpired), findsOneWidget);
+    expect(find.text(AppStrings('es').passwordUpdated), findsNothing);
+    expect(find.textContaining('private provider diagnostics'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    language.dispose();
+    await service.events.close();
+  });
+
+  testWidgets('Invalid recovery link displays Spanish guidance safely', (
+    tester,
+  ) async {
+    final service = FakeAuthService();
+    final language = AppLanguageController();
+    await language.select('es');
+    await tester.pumpWidget(
+      AppLanguageScope(
+        controller: language,
+        child: MaterialApp(home: AuthGate(authService: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    service.events.addError(
+      const AuthException('private provider diagnostics', code: 'otp_expired'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(AppStrings('es').authLinkFailed), findsOneWidget);
+    expect(find.textContaining('private provider diagnostics'), findsNothing);
+    expect(find.byType(SignInScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    language.dispose();
+    await service.events.close();
+  });
+
   testWidgets('Signing out removes an open private route', (tester) async {
     final service = FakeAuthService()..current = session();
     final navigator = GlobalKey<NavigatorState>();

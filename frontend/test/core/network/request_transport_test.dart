@@ -11,17 +11,17 @@ void main() {
   late SupabaseClient supabase;
   late int authCalls;
   late bool authRefreshRejected;
+  late String authUserId;
 
   setUp(() async {
     authCalls = 0;
     authRefreshRejected = false;
+    authUserId = '00000000-0000-0000-0000-000000000001';
     final expiry =
         DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/
         1000;
     String segment(Object value) =>
         base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
-    final token =
-        '${segment({'alg': 'HS256'})}.${segment({'exp': expiry})}.test';
     supabase = SupabaseClient(
       'https://example.supabase.co',
       'test-key',
@@ -34,6 +34,8 @@ void main() {
             headers: {'content-type': 'application/json'},
           );
         }
+        final token =
+            '${segment({'alg': 'HS256'})}.${segment({'exp': expiry, 'sub': authUserId})}.test';
         return http.Response(
           jsonEncode({
             'access_token': token,
@@ -41,7 +43,7 @@ void main() {
             'refresh_token': 'test-refresh',
             'expires_in': 3600,
             'user': {
-              'id': '00000000-0000-0000-0000-000000000001',
+              'id': authUserId,
               'aud': 'authenticated',
               'email': 'test@example.invalid',
               'app_metadata': {},
@@ -215,6 +217,46 @@ void main() {
       expect(calls, 1);
     },
   );
+
+  // CCVO-124: A delayed response must never cross an account boundary,
+  // including a 401 that would normally trigger refresh/retry.
+  for (final status in [200, 401, 503]) {
+    test(
+      'Late HTTP $status response is discarded after account switch',
+      () async {
+        final started = Completer<void>();
+        final pending = Completer<http.Response>();
+        var calls = 0;
+        final service = transport(
+          MockClient((_) {
+            calls++;
+            if (calls == 1) {
+              started.complete();
+              return pending.future;
+            }
+            return Future.value(http.Response('[]', 200));
+          }),
+          timeout: const Duration(seconds: 10),
+        );
+        final result = load(service);
+        final assertion = expectLater(
+          result,
+          throwsA(failure(ApiFailure.unauthenticated)),
+        );
+        await started.future;
+        authUserId = '00000000-0000-0000-0000-000000000002';
+        await supabase.auth.signInWithPassword(
+          email: 'second@example.invalid',
+          password: 'test-only',
+        );
+        expect(supabase.auth.currentSession?.user.id, authUserId);
+        pending.complete(http.Response('[]', status));
+        await assertion;
+        expect(calls, 1);
+        expect(authCalls, 2);
+      },
+    );
+  }
 
   test(
     'closed message conflict retains the existing fixed domain signal',

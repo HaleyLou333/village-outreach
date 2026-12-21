@@ -262,13 +262,24 @@ class RequestService implements RequestRepository {
     Map<String, String>? additionalHeaders,
   }) async {
     final session = _supabase.auth.currentSession;
-    final token = session?.accessToken;
 
-    if (token == null || token.isEmpty) {
+    if (session == null || session.accessToken.isEmpty) {
       throw const RequestApiException(
         'You must be signed in to continue.',
         statusCode: 401,
       );
+    }
+
+    final token = session.accessToken;
+    final accountId = session.user.id;
+
+    void verifyAccount() {
+      if (_supabase.auth.currentSession?.user.id != accountId) {
+        throw const RequestApiException(
+          'Your session has expired. Please sign in again.',
+          statusCode: 401,
+        );
+      }
     }
 
     Future<http.Response> send(String accessToken) async {
@@ -300,14 +311,21 @@ class RequestService implements RequestRepository {
       }
     }
 
-    var response = await _sendSafely(() => send(token));
+    Future<http.Response> sendForAccount(String accessToken) async {
+      verifyAccount();
+      try {
+        return await _sendSafely(() => send(accessToken));
+      } finally {
+        verifyAccount();
+      }
+    }
+
+    var response = await sendForAccount(token);
 
     if (response.statusCode == 401) {
       late final String refreshedToken;
       try {
-        if (_supabase.auth.currentSession?.user.id != session?.user.id) {
-          throw const RequestApiException('The signed-in account changed.');
-        }
+        verifyAccount();
 
         final refreshed = await _supabase.auth.refreshSession().timeout(
           requestTimeout,
@@ -316,8 +334,8 @@ class RequestService implements RequestRepository {
         final newToken = refreshed.session?.accessToken;
         if (newToken == null ||
             newToken.isEmpty ||
-            refreshed.session?.user.id != session?.user.id ||
-            _supabase.auth.currentSession?.user.id != session?.user.id) {
+            refreshed.session?.user.id != accountId ||
+            _supabase.auth.currentSession?.user.id != accountId) {
           throw const RequestApiException('No refreshed access token.');
         }
         refreshedToken = newToken;
@@ -330,7 +348,7 @@ class RequestService implements RequestRepository {
         );
       }
 
-      response = await _sendSafely(() => send(refreshedToken));
+      response = await sendForAccount(refreshedToken);
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {

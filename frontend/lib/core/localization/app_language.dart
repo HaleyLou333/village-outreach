@@ -439,6 +439,40 @@ class AppStrings {
   String get signInFailed => spanish
       ? 'No se pudo iniciar sesión. Inténtalo de nuevo.'
       : 'Unable to sign in. Please try again.';
+  // CCVO-124: Safe authentication feedback, independent of provider messages.
+  String get authInvalidCredentials => spanish
+      ? 'El correo electrónico o la contraseña no son correctos. Inténtalo de nuevo.'
+      : 'The email address or password is incorrect. Please try again.';
+  String get authEmailUnconfirmed => spanish
+      ? 'Confirma tu correo electrónico antes de iniciar sesión. Puedes solicitar otro enlace de confirmación.'
+      : 'Confirm your email before signing in. You can request another confirmation link.';
+  String get authRateLimited => spanish
+      ? 'Demasiados intentos. Espera unos minutos antes de volver a intentarlo.'
+      : 'Too many attempts. Wait a few minutes before trying again.';
+  String get authWeakPassword => spanish
+      ? 'Elige una contraseña más segura. Usa al menos 8 caracteres y evita contraseñas comunes o fáciles de adivinar.'
+      : 'Choose a stronger password. Use at least 8 characters and avoid common or easily guessed passwords.';
+  String get authSamePassword => spanish
+      ? 'Elige una contraseña diferente. Tu contraseña nueva debe ser distinta de la actual.'
+      : 'Choose a different password. Your new password must be different from your current password.';
+  String get authResetExpired => spanish
+      ? 'Tu sesión de restablecimiento ha caducado. Solicita otro correo de restablecimiento abajo y abre el enlace más reciente en este dispositivo.'
+      : 'Your reset session has expired. Request a new reset email below and open the newest link on this device.';
+  String get authPasswordUpdateFailed => spanish
+      ? 'No se pudo actualizar tu contraseña. Revisa tu conexión e inténtalo de nuevo, o solicita otro correo si el enlace ha caducado.'
+      : 'Unable to update your password. Check your connection and try again, or request a new reset email if the link expired.';
+  String get authEmailRateLimited => spanish
+      ? 'Demasiadas solicitudes de correo. Espera unos minutos antes de intentarlo de nuevo. Revisa tu bandeja de entrada y la carpeta de spam para encontrar el correo más reciente.'
+      : 'Too many email requests. Wait a few minutes before trying again. Check your inbox and spam folder for the newest email.';
+  String get authEmailRequestFailed => spanish
+      ? 'No se pudo solicitar el correo. Revisa tu conexión e inténtalo de nuevo. Si recibes un correo, usa solo el enlace más reciente.'
+      : 'Unable to request the email. Check your connection and try again. If an email arrives, use only its newest link.';
+  String get authLinkFailed => spanish
+      ? 'No se pudo usar este enlace. Es posible que haya caducado o que ya se haya utilizado. Solicita otro correo y ábrelo de inmediato en este dispositivo.'
+      : 'This email link could not be used. It may have expired or already been used. Request a new email and open it immediately on this device.';
+  String get authRefreshFailed => spanish
+      ? 'No se pudo renovar tu sesión. Revisa tu conexión e inténtalo de nuevo.'
+      : 'Unable to refresh your session. Check your connection and try again.';
   String get createAccount => spanish ? 'Crear cuenta' : 'Create Account';
   String get joinVillage =>
       spanish ? 'Únete a Village Outreach' : 'Join Village Outreach';
