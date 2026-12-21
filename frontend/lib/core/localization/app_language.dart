@@ -972,6 +972,8 @@ class AppStrings {
   String get profileUploadPhoto => spanish ? 'Subir foto' : 'Upload photo';
   String get profileChangePhoto => spanish ? 'Cambiar foto' : 'Change photo';
   String get profileRemovePhoto => spanish ? 'Quitar foto' : 'Remove photo';
+  String get profilePhotoLoading =>
+      spanish ? 'Cargando foto del perfil…' : 'Loading profile photo…';
   String get profilePhotoHint => spanish
       ? 'Tu foto aparece en tu perfil de miembro en las ofertas y los chats.'
       : 'Your photo appears on your member card in offers and chats.';

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/localization/app_language.dart';
+import '../../../core/network/single_flight.dart';
 
 import '../../profile/profile_service.dart';
 import '../../reports/models/safety_report.dart';
@@ -56,6 +57,10 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
 
   HelpRequest? _request;
 
+  final _refreshFlight = SingleFlight<void>();
+  final _requestFlight = SingleFlight<void>();
+  final _profileFlight = SingleFlight<void>();
+
   bool _loading = true;
   bool _updating = false;
   bool _loadingProfile = true;
@@ -86,14 +91,24 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     _ownsProfileService = widget.profileService == null;
     _profileService = widget.profileService ?? ProfileService();
 
-    _loadProfile();
-    _loadRequest();
+    _refreshAll();
+  }
+
+  /// Refresh both independently authenticated reads once per in-flight action.
+  Future<void> _refreshAll() {
+    if (!mounted || _updating) return Future<void>.value();
+    return _refreshFlight.run(() async {
+      await Future.wait([_loadProfile(), _loadRequest()]);
+    });
   }
 
   /// Retrieves the internal application user ID.
-  Future<void> _loadProfile() async {
-    if (!mounted) return;
+  Future<void> _loadProfile() {
+    if (!mounted) return Future<void>.value();
+    return _profileFlight.run(_fetchProfile);
+  }
 
+  Future<void> _fetchProfile() async {
     setState(() {
       _loadingProfile = true;
       _profileError = null;
@@ -121,9 +136,12 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   }
 
   /// Retrieves the latest request details.
-  Future<void> _loadRequest() async {
-    if (_updating) return;
+  Future<void> _loadRequest() {
+    if (!mounted || _updating) return Future<void>.value();
+    return _requestFlight.run(_fetchRequest);
+  }
 
+  Future<void> _fetchRequest() async {
     setState(() {
       _loading = true;
       _error = null;
@@ -422,11 +440,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
           actions: [
             IconButton(
               tooltip: strings.refreshRequest,
-              onPressed: _updating
+              onPressed: _updating || _loading || _loadingProfile
                   ? null
-                  : () async {
-                      await Future.wait([_loadProfile(), _loadRequest()]);
-                    },
+                  : _refreshAll,
               icon: const Icon(Icons.refresh),
             ),
           ],
@@ -455,9 +471,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
             Text(_error!, textAlign: TextAlign.center),
             const SizedBox(height: 16),
             ElevatedButton.icon(
-              onPressed: () async {
-                await Future.wait([_loadProfile(), _loadRequest()]);
-              },
+              onPressed: _updating || _loading || _loadingProfile
+                  ? null
+                  : _refreshAll,
               icon: const Icon(Icons.refresh),
               label: Text(strings.retry),
             ),
@@ -477,9 +493,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     final distanceLabel = strings.distanceAway(widget.distanceKm);
 
     return RefreshIndicator(
-      onRefresh: () async {
-        await Future.wait([_loadProfile(), _loadRequest()]);
-      },
+      onRefresh: _refreshAll,
       child: ListView(
         key: ValueKey('request-details-${request.id}-${request.status}'),
         physics: const AlwaysScrollableScrollPhysics(),
